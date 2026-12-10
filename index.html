@@ -466,6 +466,7 @@ function t(key, ...args) {
   return args.length ? s.replace(/%%/g, "%") : s;
 }
 const interestKey = n => "int_" + n.toLowerCase().replace(/[ -]/g, "_");
+const intLabel = n => STRINGS.en[interestKey(n)] ? t(interestKey(n)) : n;   // interests saved by the older apps are shown as written
 const regionName = c => countryNames().of(c) || c;
 let _dn = {};
 function countryNames() {
@@ -587,13 +588,13 @@ function render() {
         <textarea class="field" id="bio" rows="4" maxlength="300" placeholder="${esc(t("bio_hint"))}">${esc(S.bio)}</textarea>
         <div class="counter-row"><span class="req ${S.bio.trim() ? "" : "on"}" id="req">${esc(t("bio_required"))}</span><span id="cnt">${esc(t("bio_counter", S.bio.length, 300))}</span></div>
         <div class="between"><div class="label">${esc(t("interests_optional"))}</div><div class="count ${S.interests.length ? "on" : ""}">${esc(t("interests_selected", S.interests.length, 5))}</div></div>
-        <div class="chips">` + INTERESTS.map(n => `<button class="chip ${S.interests.includes(n) ? "sel" : ""}" data-interest="${esc(n)}">${esc(t(interestKey(n)))}</button>`).join("") + `</div>`;
+        <div class="chips">` + INTERESTS.map(n => `<button class="chip ${S.interests.includes(n) ? "sel" : ""}" data-interest="${esc(n)}">${esc(intLabel(n))}</button>`).join("") + `</div>`;
       break;
     default: {
       const count = Math.max(1, S.photos.length), p = Math.min(S.photo, count - 1);
       const goal = GOALS.find(g => g[0] === S.goal), rel = RELIGIONS.find(r => r[0] === S.religion);
       const place = [S.region ? t(REGIONS.find(r => r[0] === S.region)[1]) : null, S.country ? regionName(S.country) : null].filter(Boolean).join(", ");
-      const tags = [goal ? `${goal[1]} ${t(goal[2])}` : null, ...S.interests.map(n => t(interestKey(n)))].filter(Boolean);
+      const tags = [goal ? `${goal[1]} ${t(goal[2])}` : null, ...S.interests.map(n => intLabel(n))].filter(Boolean);
       h = title(t("preview_title"), t("preview_body")) +
         `<span class="badge-live"><i></i>${esc(t("preview_badge"))}</span>
         <div class="card" id="card">${art(S.photos[p] ?? 5, p)}
@@ -607,7 +608,7 @@ function render() {
         <div class="block"><div class="label">${esc(t("preview_about"))}</div><p>${esc(S.bio.trim() || t("preview_bio_placeholder"))}</p></div>` +
         (goal ? `<div class="block"><div class="label">${esc(t("cp_goals"))}</div><span class="chip sel static">${goal[1]} ${esc(t(goal[2]))}</span></div>` : "") +
         (rel ? `<div class="block"><div class="label">${esc(t("cp_religion"))}</div><span class="chip static" style="background:var(--surface)">${esc(t(rel[1]))}</span></div>` : "") +
-        (S.interests.length ? `<div class="block"><div class="label">${esc(t("interests"))}</div><div class="chips">${S.interests.map(n => `<span class="chip static" style="background:var(--surface)">${esc(t(interestKey(n)))}</span>`).join("")}</div></div>` : "") +
+        (S.interests.length ? `<div class="block"><div class="label">${esc(t("interests"))}</div><div class="chips">${S.interests.map(n => `<span class="chip static" style="background:var(--surface)">${esc(intLabel(n))}</span>`).join("")}</div></div>` : "") +
         `<div class="hint" style="margin-top:18px">${esc(t("edit_later"))}</div>`;
     }
   }
@@ -984,7 +985,7 @@ function renderPage(c, page) {
       <div class="slabel">${esc(t("cp_religion"))}</div><div class="chips" style="padding:0 16px">${RELIGIONS.map(([code, key]) =>
         `<button class="chip ${D.religion === code ? "sel" : ""}" data-erel="${code}">${esc(t(key))}</button>`).join("")}</div>
       <div class="slabel">${esc(t("interests"))} · ${esc(t("interests_selected", D.interests.length, 5))}</div><div class="chips" style="padding:0 16px">${INTERESTS.map(n =>
-        `<button class="chip ${D.interests.includes(n) ? "sel" : ""}" data-eint="${esc(n)}">${esc(t(interestKey(n)))}</button>`).join("")}</div>
+        `<button class="chip ${D.interests.includes(n) ? "sel" : ""}" data-eint="${esc(n)}">${esc(intLabel(n))}</button>`).join("")}</div>
       <div class="slabel">${esc(t("job_title"))}</div><div style="padding:0 16px"><input class="field" id="eJob" maxlength="40" value="${esc(D.job)}"></div>
       <div class="slabel">${esc(t("school"))}</div><div style="padding:0 16px"><input class="field" id="eSchool" maxlength="60" placeholder="${esc(t("add_school"))}" value="${esc(D.school)}"></div>
       <div style="text-align:center;margin:20px 0 28px"><span class="sec" style="display:inline-block;padding:0"><a>👁 ${esc(t("preview_profile"))}</a></span></div>`;
