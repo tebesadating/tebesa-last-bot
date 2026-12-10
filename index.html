@@ -323,6 +323,8 @@
   /* Discover */
   .dcard { flex:1; border-radius:16px; overflow:hidden; position:relative; box-shadow:0 8px 24px rgba(0,0,0,.18); min-height:0; }
   .dcard canvas { width:100%; height:100%; display:block; }
+  .slot img.art, .card img.art, .ava img.art, .pick img.art, .dcard img.art { width:100%; height:100%; display:block; object-fit:cover; }
+  #toast { position:fixed; left:50%; bottom:90px; transform:translateX(-50%); background:#1C1A2E; color:#fff; padding:10px 16px; border-radius:20px; font-size:14px; z-index:99; max-width:86%; text-align:center; }
   .mpill { position:absolute; top:20px; inset-inline-end:12px; display:flex; align-items:center; gap:6px; background:rgba(0,0,0,.45); color:#fff;
            border-radius:14px; padding:5px 10px 5px 8px; font-size:12px; font-weight:700; }
   .mpill i { width:18px; height:18px; border-radius:50%; background:linear-gradient(135deg,#5B4CF0,#14B8A6); display:grid; place-items:center; }
@@ -441,6 +443,15 @@ const TABS = [["home","tab_home",P.home],["discover","tab_discover",P.cards],["l
 
 let S = fresh();
 let lang = "en", dark = false;
+// LIVE is null in the browser preview (demo data). Inside Telegram it holds the real data from Supabase (see "Supabase" at the end).
+let LIVE = null;
+// A picture: a generated portrait for a number (demo), a real photo for a URL (live).
+const art = (v, idx = 0) => typeof v === "string" && v
+  ? `<img class="art" src="${esc(v)}" alt="" loading="lazy" referrerpolicy="no-referrer">`
+  : `<canvas data-seed="${typeof v === "number" ? v : 7}" data-idx="${idx}"></canvas>`;
+const pid = p => p[5] ?? p[0];                                  // demo people are keyed by name, live people by id
+const nameOf = k => { const p = person(k); return p ? p[0] : String(k); };
+const placeOf = p => typeof p[2] === "number" ? t("km_away", p[2]) : (p[2] || "");
 function fresh() { return { step:0, name:"", day:"", month:"", year:"", gender:null, goal:null, religion:null, country:null, region:null,
   photos:[], bio:"", interests:[], photo:0, finished:false, tab:"home", pages:[],
   set:{ premium:false, ghost:false, receipts:true, online:true, blocked:[["Kai",24,101]], email:null, emailStage:0, emailDraft:"", code:"",
@@ -546,7 +557,7 @@ function render() {
         <div class="err" id="ageErr" ${S.year.length === 4 && age() < 18 ? "" : "hidden"}>${esc(t("ob_age_error"))}</div>`;
       break;
     case 2:
-      h = title(t("ob_gender_title"), t("ob_gender_body")) + ["gender_woman","gender_man","gender_nonbinary","gender_describe"]
+      h = title(t("ob_gender_title"), t("ob_gender_body")) + (LIVE ? ["gender_woman","gender_man"] : ["gender_woman","gender_man","gender_nonbinary","gender_describe"])
         .map(g => `<button class="pill ${S.gender === g ? "sel" : ""}" data-gender="${g}">${esc(t(g))}</button>`).join("");
       break;
     case 3: {
@@ -567,7 +578,7 @@ function render() {
     case 4:
       h = title(t("ob_photos_title"), t("ob_photos_body")) + `<div class="photos">` +
         Array.from({ length: 6 }, (_, i) => { const p = S.photos[i];
-          return `<div class="slot ${p != null ? "filled" : ""}" data-slot="${i}">${p != null ? `<canvas data-seed="${p}" data-idx="${i}"></canvas>` : ""}
+          return `<div class="slot ${p != null ? "filled" : ""}" data-slot="${i}">${p != null ? `${art(p, i)}` : ""}
           <span class="badge">${p != null ? icon.close : icon.plus}</span></div>`; }).join("") + `</div>`;
       break;
     case 5:
@@ -585,7 +596,7 @@ function render() {
       const tags = [goal ? `${goal[1]} ${t(goal[2])}` : null, ...S.interests.map(n => t(interestKey(n)))].filter(Boolean);
       h = title(t("preview_title"), t("preview_body")) +
         `<span class="badge-live"><i></i>${esc(t("preview_badge"))}</span>
-        <div class="card" id="card"><canvas data-seed="${S.photos[p] ?? 5}" data-idx="${p}"></canvas>
+        <div class="card" id="card">${art(S.photos[p] ?? 5, p)}
           <div class="bars">${Array.from({ length: count }, (_, i) => `<span class="${i === p ? "on" : ""}"></span>`).join("")}</div>
           <div class="info"><div><span class="nm">${esc(S.name.trim() || t("preview_your_name"))}</span>${age() > 0 ? `<span class="ag">${age()}</span>` : ""}</div>
             ${place ? `<div class="pl">${S.country ? flag(S.country) : ""} ${esc(place)}</div>` : ""}
@@ -607,8 +618,8 @@ function render() {
 }
 
 /* ---- main app: bottom menu + Home tab (HomeScreen.kt) ---- */
-const LIKES = PEOPLE.filter(p => p[4]).length, MATCHES = 1, UNREAD = 1;
-function avatar(seed, size, idx = 0) { return `<div class="ava" style="width:${size}px;height:${size}px"><canvas data-seed="${seed}" data-idx="${idx}"></canvas></div>`; }
+let LIKES = PEOPLE.filter(p => p[4]).length, MATCHES = 1, UNREAD = 1;
+function avatar(seed, size, idx = 0) { return `<div class="ava" style="width:${size}px;height:${size}px">${art(seed, idx)}</div>`; }
 function renderMain(c) {
   const page = S.pages[S.pages.length - 1];
   document.getElementById("phone").classList.toggle("page", !!page);
@@ -630,22 +641,26 @@ function renderNav() {
   nav.querySelectorAll("[data-tab]").forEach(b => b.addEventListener("click", () => { S.tab = b.dataset.tab; render(); }));
 }
 function renderHome(c) {
+  if (S.tab === "likes" && LIVE) { renderLikes(c); return; }
   if (S.tab !== "home") {
     const tab = TABS.find(x => x[0] === S.tab);
     c.innerHTML = `<div class="placeholder">${svg(tab[2], 56)}<h1>${esc(t(tab[1]))}</h1><p>This tab already exists in the app and isn't part of this preview. Tap <b>${esc(t("tab_home"))}</b> to go back.</p></div>`;
     return;
   }
   const hr = new Date().getHours(), greet = hr >= 5 && hr <= 11 ? "home_morning" : hr >= 12 && hr <= 17 ? "home_afternoon" : "home_evening";
-  const name = S.name.trim() || "Alex", meSeed = S.photos[0] ?? 7;
+  const name = S.name.trim() || (LIVE ? "" : "Alex"), meSeed = S.photos[0] ?? 7;
+  const HP = LIVE ? (LIVE.top.length ? LIVE.top : LIVE.deck) : PEOPLE, DECK = LIVE ? LIVE.deck : PEOPLE;
+  const acts = LIVE ? LIVE.notifs.slice(0, 5).map(n => ({ like: n.type === "like" || n.type === "match", title: n.text, body: "", tm: ago(n.at), un: !n.read }))
+    : ACTIVITY.map(([kind, tk, bk, tm, un, arg]) => ({ like: kind === "like", title: arg != null ? t(tk, arg) : t(tk), body: t(bk), tm, un }));
   c.innerHTML = `
     <div class="h-head">
       <div class="ring" data-go="me">${avatar(meSeed, 42)}</div>
       <div class="h-greet"><small>${esc(t(greet))} ✨</small><b>${esc(name)}</b></div>
-      <button class="iconbtn bell" aria-label="${esc(t("notifications"))}">${svg(P.bell)}<span class="dot"></span></button>
+      <button class="iconbtn bell" aria-label="${esc(t("notifications"))}">${svg(P.bell)}${!LIVE || LIVE.notifUnread ? `<span class="dot"></span>` : ""}</button>
     </div>
     <div class="hero" data-go="discover">
-      <div class="a2">${avatar(PEOPLE[1][3], 58)}</div><div class="a1">${avatar(PEOPLE[0][3], 66)}</div>
-      <div class="txt"><h3>${esc(t("home_hero_title"))}</h3><p>${esc(t("home_hero_body", PEOPLE.length))}</p><span class="go">${esc(t("start_swiping"))}</span></div>
+      ${DECK[1] || !LIVE ? `<div class="a2">${avatar((DECK[1] || PEOPLE[1])[3], 58)}</div>` : ""}${DECK[0] || !LIVE ? `<div class="a1">${avatar((DECK[0] || PEOPLE[0])[3], 66)}</div>` : ""}
+      <div class="txt"><h3>${esc(t("home_hero_title"))}</h3><p>${esc(t("home_hero_body", DECK.length))}</p><span class="go">${esc(t("start_swiping"))}</span></div>
     </div>
     <div class="stats">
       <button class="stat" data-go="likes"><div class="i" style="background:#E5484D29;color:#E5484D">${svg(P.heart, 18)}</div><div class="v">${LIKES}</div><div class="l">${esc(t("home_likes_you"))}</div></button>
@@ -654,19 +669,20 @@ function renderHome(c) {
     </div>
     <div class="sec"><h4>${esc(t("home_top_picks"))}</h4><a data-go="discover">${esc(t("see_all"))}</a></div>
     <div class="secsub">${esc(t("home_top_picks_sub"))}</div>
-    <div class="rail">${PEOPLE.slice(0, 8).map(([n, a, km, seed, likes]) => `<div class="pick" data-person="${esc(n)}"><canvas data-seed="${seed}" data-idx="0"></canvas><div class="sh"></div>
-      ${likes ? `<div class="lk">${svg(P.heart, 14)}</div>` : ""}<div class="nm"><b>${esc(n)}, ${a}</b><span>${esc(t("km_away", km))}</span></div></div>`).join("")}</div>
+    <div class="rail">${HP.slice(0, 8).map(p => `<div class="pick" data-person="${esc(pid(p))}">${art(p[3], 0)}<div class="sh"></div>
+      ${p[4] ? `<div class="lk">${svg(P.heart, 14)}</div>` : ""}<div class="nm"><b>${esc([p[0], p[1]].filter(Boolean).join(", "))}</b><span>${esc(placeOf(p))}</span></div></div>`).join("")}</div>
     <div class="rowcard" data-go="chats"><div class="i" style="background:color-mix(in srgb, var(--primary) 12%, transparent);color:var(--primary)">${svg(P.chat)}</div>
       <div class="tx"><b>${esc(UNREAD ? t("home_messages_some", UNREAD) : t("home_messages_none"))}</b><span>${esc(t("home_messages_body"))}</span></div>
       ${UNREAD ? `<span class="badge-n">${UNREAD}</span>` : `<span style="color:var(--muted)">${svg(P.chev)}</span>`}</div>
     <div class="rowcard plus" data-page="plus"><div class="i" style="background:rgba(255,255,255,.18);color:#F5A524">${svg(P.medal)}</div>
       <div class="tx"><b>Tebesa Plus</b><span>${esc(t("home_plus_body"))}</span></div><span class="up">${esc(t("home_upgrade"))}</span></div>
     <div class="sec"><h4>${esc(t("home_activity"))}</h4><a>${esc(t("view_all"))}</a></div>
-    <div class="acts">${ACTIVITY.map(([kind, tk, bk, tm, un, arg]) => {
-      const [col, d] = kind === "like" ? ["#5B4CF0", P.star] : ["#64748B", P.bell];
+    <div class="acts">${acts.length ? acts.map(a => {
+      const [col, d] = a.like ? ["#5B4CF0", P.star] : ["#64748B", P.bell];
       return `<div class="act"><div class="i" style="background:${col}24;color:${col}">${svg(d, 20)}</div>
-        <div class="tx"><b>${esc(arg != null ? t(tk, arg) : t(tk))}</b><span>${esc(t(bk))}</span></div><span class="tm">${tm}</span>${un ? `<span class="ud"></span>` : ""}</div>`;
-    }).join("")}</div>`;
+        <div class="tx"><b>${esc(a.title)}</b>${a.body ? `<span>${esc(a.body)}</span>` : ""}</div><span class="tm">${esc(a.tm)}</span>${a.un ? `<span class="ud"></span>` : ""}</div>`;
+    }).join("") : `<div class="hint" style="padding:12px 16px">${esc(t("home_no_activity"))}</div>`}</div>`;
+  if (LIVE) c.querySelector(".bell").addEventListener("click", liveReadNotifications);
   c.querySelectorAll("[data-go]").forEach(el => el.addEventListener("click", () => { S.tab = el.dataset.go; render(); }));
   c.querySelectorAll("[data-person]").forEach(el => el.addEventListener("click", () => { S.personId = el.dataset.person; push("person"); }));
   wirePages(c);
@@ -675,7 +691,7 @@ function renderHome(c) {
 
 /* ---- Chats tab, chat screen, person profile (ChatScreen.kt, MainTabs.kt ChatsScreen) ---- */
 const ALL_PEOPLE = [...PEOPLE, ["Elliot",33,15,83,0]];
-const person = n => ALL_PEOPLE.find(p => p[0] === n);
+const person = n => LIVE ? LIVE.people[n] : ALL_PEOPLE.find(p => p[0] === n);
 const EMOJI = [
   "😀 😃 😄 😁 😆 😅 😂 🤣 😊 🙂 😉 😍 🥰 😘 😗 😋 😛 😜 🤪 🤗 🤭 🤔 😐 😏 🙄 😬 😌 😔 😴 🥳 😎 🤓 😕 😮 😳 🥺 😢 😭 😱 😡 😇",
   "❤️ 🧡 💛 💚 💙 💜 🤎 🖤 🤍 💕 💞 💓 💗 💖 💘 💝 💟 ❣️ 💌 💋 😻 💑 💏 🌹 💐 🌷 🎁 💍 ✨",
@@ -687,7 +703,7 @@ const EMOJI = [
 const PRE_MATCH = 3;
 const isMatched = n => S.chat.matches.includes(n);
 const preLeft = () => S.set.premium ? PRE_MATCH - S.chat.preSent : 0;
-function openChat(n) { S.chatId = n; Object.assign(S.chat, { menu:false, emoji:false, draft:"", report:false, reportSent:false }); push("chat"); }
+function openChat(n) { S.chatId = n; Object.assign(S.chat, { menu:false, emoji:false, draft:"", report:false, reportSent:false }); push("chat"); if (LIVE) liveOpenChat(n); }
 function tryMessage(n) {
   if (isMatched(n) || preLeft() > 0 || (S.chat.convos[n] || []).length) openChat(n); else noMatchDialog();
 }
@@ -698,20 +714,20 @@ function noMatchDialog() {
     prem ? [[t("done"), () => {}]] : [[t("keep_swiping"), () => {}, "m"], [t("get_plus"), () => push("plus")]]);
 }
 function renderChats(c) {
-  const C = S.chat, blocked = S.set.blocked.map(b => b[0]);
+  const C = S.chat, blocked = S.set.blocked.map(b => b[3] ?? b[0]);
   const fresh = C.matches.filter(n => !(C.convos[n] || []).length && !blocked.includes(n));
   const convos = C.matches.filter(n => (C.convos[n] || []).length && !blocked.includes(n));
   const pre = Object.keys(C.convos).filter(n => !isMatched(n) && !blocked.includes(n) && C.convos[n].length);
   const row = (n, badge) => { const p = person(n), last = C.convos[n][C.convos[n].length - 1];
     return `<div class="act" data-chat="${esc(n)}" style="padding:10px 16px"><span style="position:relative">${avatar(p[3], 64)}${badge ? `<span class="prebadge">${svg(P.star, 11)}</span>` : ""}</span>
-      <div class="tx"><b style="font-size:16px">${esc(n)}</b><span style="font-size:14px">${esc(last[1])}</span></div></div>`; };
+      <div class="tx"><b style="font-size:16px">${esc(p[0])}</b><span style="font-size:14px">${esc(last[1])}</span></div>${LIVE && LIVE.threads[n] && LIVE.threads[n].unread ? `<span class="badge-n">${LIVE.threads[n].unread}</span>` : ""}</div>`; };
   c.innerHTML = `<div style="padding:8px 16px"><div class="search" style="position:relative;margin:0">${icon.search.replace('<svg', '<svg style="position:absolute;top:16px;inset-inline-start:14px;color:var(--muted)"')}
       <input class="field" style="border-radius:26px;padding-inline-start:46px" placeholder="${esc(t("search_matches", C.matches.length))}"></div></div>
     <div style="font-size:16px;font-weight:600;padding:8px 16px 10px">${esc(t("new_matches"))}</div>
     <div class="rail" style="padding-top:0"><div style="flex:none;width:76px;text-align:center" data-go="likes"><div style="height:100px;border-radius:14px;display:grid;place-items:center;color:#fff;background:linear-gradient(135deg,#2B1F7A,#5B4CF0,#7C6CFF)">
       <div>${svg(P.heart)}<div style="font-weight:700">${LIKES}</div></div></div><div style="font-size:12px;font-weight:600;margin-top:6px">${esc(t("tab_likes"))}</div></div>
-      ${fresh.map(n => `<div style="flex:none;width:76px;text-align:center;cursor:pointer" data-chat="${esc(n)}"><div class="pick" style="width:76px;height:100px;border-radius:14px"><canvas data-seed="${person(n)[3]}" data-idx="0"></canvas></div>
-        <div style="font-size:12px;font-weight:600;margin-top:6px">${esc(n)}</div></div>`).join("")}</div>
+      ${fresh.map(n => `<div style="flex:none;width:76px;text-align:center;cursor:pointer" data-chat="${esc(n)}"><div class="pick" style="width:76px;height:100px;border-radius:14px">${art(person(n)[3], 0)}</div>
+        <div style="font-size:12px;font-weight:600;margin-top:6px">${esc(nameOf(n))}</div></div>`).join("")}</div>
     <div style="font-size:16px;font-weight:600;padding:22px 16px 4px">${esc(t("messages"))}</div>
     ${convos.length ? convos.map(n => row(n)).join("") : `<div class="hint" style="padding:20px">—</div>`}
     ${pre.length ? `<div style="font-size:16px;font-weight:600;padding:16px 16px 4px">${esc(t("sent_before_match"))}</div>${pre.map(n => row(n, true)).join("")}` : ""}`;
@@ -723,33 +739,36 @@ function renderPerson(c, top) {
   const p = person(S.personId);
   top.innerHTML = `<button class="iconbtn" id="pback">${svg("M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z")}</button>`;
   top.querySelector("#pback").addEventListener("click", pop);
-  c.innerHTML = `<div class="card" style="margin:0 16px"><canvas data-seed="${p[3]}" data-idx="0"></canvas>
-      <div class="info"><span class="nm">${esc(p[0])}</span><span class="ag">${p[1]}</span><div class="pl">${esc(t("km_away", p[2]))}</div></div></div>
-    <div class="hint" style="margin:14px 24px">${isMatched(p[0]) ? "" : esc(t("not_matched_title", p[0]))}</div>
+  c.innerHTML = `<div class="card" style="margin:0 16px">${art(p[3], 0)}
+      <div class="info"><span class="nm">${esc(p[0])}</span><span class="ag">${esc(p[1] || "")}</span><div class="pl">${esc(placeOf(p))}</div></div></div>
+    ${p[6] && p[6].bio ? `<div class="block" style="margin:14px 16px 0"><div class="label">${esc(t("preview_about"))}</div><p>${esc(p[6].bio)}</p></div>` : ""}
+    <div class="hint" style="margin:14px 24px">${isMatched(pid(p)) ? "" : esc(t("not_matched_title", p[0]))}</div>
     <div style="display:flex;justify-content:space-evenly;align-items:center;padding:10px 0 24px">
-      <span class="ra" style="width:62px;height:62px;color:#64748B">${icon.close.replace(/18/g, "28")}</span>
+      <span class="ra" id="pPass" style="width:62px;height:62px;color:#64748B">${icon.close.replace(/18/g, "28")}</span>
       <span class="ra" id="msgBtn" style="width:50px;height:50px;color:#F5A524" title="${esc(t("message"))}">${svg(P.chat, 22)}</span>
       <span class="ra" style="width:50px;height:50px;color:#5B4CF0">${svg(P.star, 22)}</span>
-      <span class="ra" style="width:62px;height:62px;color:#14B8A6">${svg(P.heart, 28)}</span></div>`;
-  c.querySelector("#msgBtn").addEventListener("click", () => tryMessage(p[0]));
+      <span class="ra" id="pLike" style="width:62px;height:62px;color:#14B8A6">${svg(P.heart, 28)}</span></div>`;
+  c.querySelector("#msgBtn").addEventListener("click", () => tryMessage(pid(p)));
+  if (LIVE) { c.querySelector("#pPass").addEventListener("click", () => liveSwipe(pid(p), "pass").then(pop));
+    c.querySelector("#pLike").addEventListener("click", () => liveSwipe(pid(p), "like").then(pop)); }
   requestAnimationFrame(paintCanvases);
 }
 function renderChat(c, top) {
   const C = S.chat, n = S.chatId, p = person(n), matched = isMatched(n), left = preLeft(), canType = matched || left > 0;
   const msgs = C.convos[n] || [];
   top.innerHTML = `<button class="iconbtn" id="pback">${svg("M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z").replace("<svg", '<svg class="flip"')}</button>
-    ${avatar(p[3], 40)}<div style="flex:1;margin-inline-start:10px;min-width:0"><div style="font-size:16px;font-weight:600">${esc(n)}</div>
-    <div style="font-size:12px;color:var(--muted)">${esc(matched ? t("active_recently") : t("not_matched_status"))}</div></div>
+    ${avatar(p[3], 40)}<div style="flex:1;margin-inline-start:10px;min-width:0"><div style="font-size:16px;font-weight:600">${esc(p[0])}</div>
+    <div style="font-size:12px;color:var(--muted)">${esc(!matched ? t("not_matched_status") : LIVE && !(LIVE.online[n]) ? "" : t("active_recently"))}</div></div>
     <button class="iconbtn" id="shield" style="color:#5B4CF0">${svg(ICONS2.shield)}</button>
     <button class="iconbtn" id="more">${svg("M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z")}</button>`;
   const menuItems = [["view_profile", ICONS2.edit, "prof"], ...(msgs.length ? [["delete_chat", ICONS2.trash, "del"]] : []),
     ...(matched ? [["unmatch", P.heart, "unm"]] : []), ["block", ICONS2.block, "blk"], ["report", ICONS2.shield, "rep", true]];
   c.innerHTML = `<div class="chatwrap"><div class="msgs" id="msgs">
       <div style="text-align:center;padding:20px 0"><div class="ring" style="display:inline-block">${avatar(p[3], 90)}</div>
-        <div style="font-size:16px;font-weight:600;margin-top:10px">${esc(matched ? t("you_matched_with", n) : t("not_matched_title", n))}</div>
+        <div style="font-size:16px;font-weight:600;margin-top:10px">${esc(matched ? t("you_matched_with", p[0]) : t("not_matched_title", p[0]))}</div>
         <div class="hint" style="margin:4px 24px 0">${esc(matched ? "" : S.set.premium ? t("prematch_left", left, PRE_MATCH) : t("prematch_free", PRE_MATCH))}</div>
         ${!msgs.length && canType ? `<div class="label" style="margin:18px 0 8px">${esc(t("try_opener"))}</div>
-          ${[t("hey_name", n), t("opener_hi")].map(s => `<div><button class="chip" data-opener="${esc(s)}" style="margin:3px 0">${esc(s)}</button></div>`).join("")}` : ""}</div>
+          ${[t("hey_name", p[0]), t("opener_hi")].map(s => `<div><button class="chip" data-opener="${esc(s)}" style="margin:3px 0">${esc(s)}</button></div>`).join("")}` : ""}</div>
       ${msgs.map(([mine, txt]) => `<div class="bubble ${mine ? "me" : ""}">${esc(txt)}</div>`).join("")}</div>
     ${canType ? `<div class="inrow"><div class="inbox"><button class="iconbtn" id="emo" style="width:44px;height:44px;color:${C.emoji ? "var(--primary)" : "var(--muted)"}" title="${esc(t(C.emoji ? "keyboard" : "emoji"))}">
         ${C.emoji ? svg("M20 5H4c-1.1 0-1.99.9-1.99 2L2 17c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm-9 3h2v2h-2V8zm0 3h2v2h-2v-2zM8 8h2v2H8V8zm0 3h2v2H8v-2zm-1 2H5v-2h2v2zm0-3H5V8h2v2zm9 7H8v-2h8v2zm0-4h-2v-2h2v2zm0-3h-2V8h2v2zm3 3h-2v-2h2v2zm0-3h-2V8h2v2z")
@@ -762,9 +781,9 @@ function renderChat(c, top) {
         ${S.set.premium ? "" : `<b style="color:var(--primary);font-size:14px;text-transform:uppercase">${esc(t("home_upgrade"))}</b>`}</div></div>`}
     ${C.menu ? `<div class="menu">${menuItems.map(([k, d, id, red]) => `<div class="mi" data-mi="${id}" style="${red ? "color:var(--error)" : ""}">${svg(d, 20)}${esc(t(k))}</div>`).join("")}</div>` : ""}
     ${C.report ? `<div class="scrim" id="rscrim"><div class="sheet" style="height:auto;padding:0 24px 32px" onclick="event.stopPropagation()"><div class="handle"></div>
-      ${C.reportSent ? `<h2 style="margin:0">${esc(t("thanks_report_title"))}</h2><p class="sub" style="margin:8px 0 16px">${esc(t("thanks_report_body", n))}</p>
+      ${C.reportSent ? `<h2 style="margin:0">${esc(t("thanks_report_title"))}</h2><p class="sub" style="margin:8px 0 16px">${esc(t("thanks_report_body", p[0]))}</p>
         <button class="btn-out" id="rdone">${esc(t("done"))}</button>`
-      : `<h2 style="margin:0">${esc(t("safety_toolkit"))}</h2><p class="sub" style="margin:4px 0 12px">${esc(t("whats_going_on", n))}</p>
+      : `<h2 style="margin:0">${esc(t("safety_toolkit"))}</h2><p class="sub" style="margin:4px 0 12px">${esc(t("whats_going_on", p[0]))}</p>
         ${["report_messages","report_fake","report_offline","block_only"].map(k => `<div class="mi" data-rep="${k}" style="padding:14px 4px">${svg(k === "block_only" ? ICONS2.block : ICONS2.shield, 22)}${esc(t(k))}</div>`).join("")}`}</div></div>` : ""}
   </div>`;
   const again = () => render();
@@ -775,6 +794,7 @@ function renderChat(c, top) {
   const doSend = txt => {
     if (!txt.trim()) return;
     if (!matched && preLeft() <= 0) { noMatchDialog(); return; }
+    if (LIVE) { C.draft = ""; liveSend(n, txt.trim()); return; }
     C.convos[n] = [...(C.convos[n] || []), [1, txt.trim()]]; C.draft = "";
     if (!matched) C.preSent++;
     again();
@@ -797,16 +817,16 @@ function renderChat(c, top) {
     if (id === "prof") { S.personId = n; push("person"); return; }
     if (id === "rep") { C.report = true; C.reportSent = false; again(); return; }
     again();
-    if (id === "del") dialog(`<div>${svg(ICONS2.trash, 28)}</div>`, t("delete_chat_title"), t("delete_chat_body", n),
-      [[t("cancel"), () => {}], [t("delete_btn"), () => { delete C.convos[n]; pop(); }, "r"]]);
-    if (id === "unm") dialog("", t("unmatch_title", n), t("unmatch_body"),
-      [[t("cancel"), () => {}], [t("unmatch"), () => { C.matches = C.matches.filter(x => x !== n); delete C.convos[n]; pop(); }, "r"]]);
-    if (id === "blk") dialog(`<div style="color:var(--error)">${svg(ICONS2.block, 28)}</div>`, t("block_title", n), t("block_body"),
+    if (id === "del") dialog(`<div>${svg(ICONS2.trash, 28)}</div>`, t("delete_chat_title"), t("delete_chat_body", p[0]),
+      [[t("cancel"), () => {}], [t("delete_btn"), () => { if (LIVE) liveClearChat(n); delete C.convos[n]; pop(); }, "r"]]);
+    if (id === "unm") dialog("", t("unmatch_title", p[0]), t("unmatch_body"),
+      [[t("cancel"), () => {}], [t("unmatch"), () => { if (LIVE) liveUnmatch(n); C.matches = C.matches.filter(x => x !== n); delete C.convos[n]; pop(); }, "r"]]);
+    if (id === "blk") dialog(`<div style="color:var(--error)">${svg(ICONS2.block, 28)}</div>`, t("block_title", p[0]), t("block_body"),
       [[t("cancel"), () => {}], [t("block"), () => blockPerson(n), "r"]]);
   }));
   const rs = c.querySelector("#rscrim"); if (rs) rs.addEventListener("click", () => { C.report = false; again(); });
   c.querySelectorAll("[data-rep]").forEach(el => el.addEventListener("click", () => {
-    if (el.dataset.rep === "block_only") { C.report = false; blockPerson(n); } else { C.reportSent = true; again(); } }));
+    if (el.dataset.rep === "block_only") { C.report = false; blockPerson(n); } else { if (LIVE) liveReport(n, el.dataset.rep); C.reportSent = true; again(); } }));
   const rd = c.querySelector("#rdone"); if (rd) rd.addEventListener("click", () => { C.report = false; again(); });
   requestAnimationFrame(paintCanvases);
 }
@@ -815,38 +835,45 @@ const PEOPLE_INTERESTS = { Maya:["Coffee","Hiking","Film photography"], Jonas:["
   Theo:["Running","Board games","Coffee"], Lena:["Museums","Pottery","Travel"], Ravi:["Sci-fi","Cooking","Board games"], Sofia:["Yoga","Baking","Dogs"],
   Noor:["Poetry","Podcasts","Coffee"], Kai:["Coffee","Karaoke","Cats"] };
 function matchPct(p) {
+  if (p[6]) return p[6].match;
   const [n, a, km] = p, shared = (PEOPLE_INTERESTS[n] || []).filter(i => S.interests.includes(i)).length, gap = Math.abs((age() || 27) - a);
   let s = 52 + 9 * Math.min(shared, 3) + (gap <= 3 ? 6 : gap <= 6 ? 3 : 0) + (km <= 5 ? 4 : 0) + [...n].reduce((h, ch) => h + ch.charCodeAt(0), 0) % 7;
   if (S.goal) s += 10;  // demo people share the user's goal
   return Math.max(55, Math.min(99, s));
 }
 function renderDiscover(c) {
-  const D = S.disc = S.disc || { idx:0, history:[] }, p = PEOPLE[D.idx];
+  const D = S.disc = S.disc || { idx:0, history:[] };
+  if (LIVE) { if (!LIVE.deckLoaded && !LIVE.deck.length) liveLoadDeck(); D.history = LIVE.hist; }
+  const p = LIVE ? LIVE.deck[0] : PEOPLE[D.idx];
+  if (!p && LIVE && LIVE.busy.deck) { c.innerHTML = `<div class="nonew"><p>…</p></div>`; return; }
   const act = d => `<span class="ra" data-act="${d[0]}" style="width:${d[1]}px;height:${d[1]}px;color:${d[2]};${d[3] ? "opacity:.35;pointer-events:none" : ""}">${svg(d[4], d[5])}</span>`;
   const rewindD = "M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z";
   if (!p) {
     c.innerHTML = `<div class="nonew"><div class="rings"><i></i><i></i><span>${svg("M12 10.9c-.61 0-1.1.49-1.1 1.1s.49 1.1 1.1 1.1c.61 0 1.1-.49 1.1-1.1s-.49-1.1-1.1-1.1zM12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm2.19 12.19L6 18l3.81-8.19L18 6l-3.81 8.19z", 36)}</span></div>
-      <h2>${esc(t("no_one_new_title"))}</h2><p>${esc(t("no_one_new_body"))}</p>
+      <h2>${esc(t("no_one_new_title"))}</h2><p>${esc(LIVE && LIVE.limit ? LIVE.limit : t("no_one_new_body"))}</p>
       <button class="btn" id="dHome">${esc(t("back_home"))}</button><button class="btn-out" id="dFilt">${esc(t("adjust_filters"))}</button>
       ${D.history.length ? `<button class="savebtn" id="dRew" style="color:#F5A524;margin-top:6px">↺ ${esc(t("rewind"))}</button>` : ""}</div>`;
     c.querySelector("#dHome").addEventListener("click", () => { S.tab = "home"; render(); });
     c.querySelector("#dFilt").addEventListener("click", () => push("settings"));
-    c.querySelector("#dRew")?.addEventListener("click", () => { D.idx = D.history.pop(); render(); });
+    c.querySelector("#dRew")?.addEventListener("click", () => { if (LIVE) liveRewind(); else { D.idx = D.history.pop(); render(); } });
     return;
   }
   c.innerHTML = `<div style="display:flex;flex-direction:column;height:100%;padding:8px 10px 0">
-    <div class="dcard"><canvas data-seed="${p[3]}" data-idx="0"></canvas><div class="bars"><span class="on"></span><span></span><span></span></div>
+    <div class="dcard" data-person="${esc(pid(p))}">${art(p[3], 0)}<div class="bars">${LIVE ? (p[6].photos.length > 1 ? p[6].photos.map((_, i) => `<span class="${i ? "" : "on"}"></span>`).join("") : "") : `<span class="on"></span><span></span><span></span>`}</div>
       <div class="mpill"><i>${svg(P.heart, 11)}</i>${esc(t("match_percent", matchPct(p)))}</div>
-      <div class="info"><span class="nm">${esc(p[0])}</span><span class="ag">${p[1]}</span><div class="pl">${esc(t("km_away", p[2]))}</div></div></div>
+      <div class="info"><span class="nm">${esc(p[0])}</span><span class="ag">${esc(p[1] || "")}</span><div class="pl">${esc(placeOf(p))}</div></div></div>
     <div style="display:flex;justify-content:space-evenly;align-items:center;padding:14px 0">
       ${act(["rew", 46, "#F5A524", !D.history.length, rewindD, 20])}${act(["pass", 62, "#64748B", false, "M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z", 28])}
       ${act(["star", 50, "#5B4CF0", false, P.star, 22])}${act(["like", 62, "#14B8A6", false, P.heart, 28])}</div></div>`;
   c.querySelectorAll("[data-act]").forEach(b => b.addEventListener("click", () => {
+    if (LIVE) { const a = b.dataset.act; if (a === "rew") liveRewind(); else liveDeckSwipe(a === "pass" ? "pass" : "like"); return; }
     if (b.dataset.act === "rew") { D.idx = D.history.pop(); } else { D.history.push(D.idx); D.idx++; }
     render(); }));
+  if (LIVE) c.querySelector(".dcard").addEventListener("click", () => { S.personId = pid(p); push("person"); });
   requestAnimationFrame(paintCanvases);
 }
 function blockPerson(n) {
+  if (LIVE) { liveBlock(n); return; }
   const p = person(n); S.set.blocked = [...S.set.blocked.filter(b => b[0] !== n), [n, p[1], p[3]]];
   S.chat.matches = S.chat.matches.filter(x => x !== n); delete S.chat.convos[n]; pop();
 }
@@ -855,8 +882,9 @@ function blockPerson(n) {
 const chev = `<span class="ch">${svg(P.chev)}</span>`;
 function push(p) {
   if (p === "edit") S.draft = { name:S.name || "Alex", day:S.day, month:S.month, year:S.year || "1999", country:S.country, region:S.region, goal:S.goal,
-    religion:S.religion, bio:S.bio, interests:[...S.interests], photos:S.photos.length ? [...S.photos] : [7], job:S.job ?? "Product designer", school:S.school ?? "" };
-  S.pages.push(p); document.getElementById("overlay").innerHTML = ""; render(); document.getElementById("content").scrollTop = 0; }
+    religion:S.religion, bio:S.bio, interests:[...S.interests], photos:S.photos.length ? [...S.photos] : LIVE ? [] : [7], job:S.job ?? (LIVE ? "" : "Product designer"), school:S.school ?? "" };
+  S.pages.push(p); document.getElementById("overlay").innerHTML = ""; render(); document.getElementById("content").scrollTop = 0;
+  if (LIVE && p === "blocked") liveLoadBlocked(); }
 function pop() { S.pages.pop(); render(); }
 function wirePages(root) { root.querySelectorAll("[data-page]").forEach(el => el.addEventListener("click", () => push(el.dataset.page))); }
 const ICONS2 = {
@@ -876,7 +904,8 @@ const ICONS2 = {
 };
 const bub = (d, col, size = 44) => `<span class="bub" style="width:${size}px;height:${size}px;background:${col}24;color:${col}">${svg(d, Math.round(size * .5))}</span>`;
 function renderMe(c) {
-  const meSeed = S.photos[0] ?? 7, pct = [S.bio.trim(), S.interests.length >= 3, S.photos.length >= 4, false, false, false].filter(Boolean).length * 100 / 6 | 0;
+  const meSeed = S.photos[0] ?? 7, pct = LIVE && LIVE.completion ? Math.round(LIVE.completion.percent) || 0
+    : [S.bio.trim(), S.interests.length >= 3, S.photos.length >= 4, false, false, false].filter(Boolean).length * 100 / 6 | 0;
   const place = [S.region ? t(REGIONS.find(r => r[0] === S.region)[1]) : null, S.country ? regionName(S.country) : null].filter(Boolean).join(", ");
   const R = 70, L = 2 * Math.PI * R;
   c.innerHTML = `<div class="me">
@@ -884,8 +913,8 @@ function renderMe(c) {
         <defs><linearGradient id="g1"><stop offset="0" stop-color="#5B4CF0"/><stop offset="1" stop-color="#14B8A6"/></linearGradient></defs>
         <circle cx="75" cy="75" r="${R}" stroke="url(#g1)" stroke-width="5" fill="none" stroke-linecap="round" stroke-dasharray="${L * pct / 100} ${L}"/></svg>
         ${avatar(meSeed, 130)}<span class="pct">${esc(t("profile_complete", pct))}</span></div>
-      <div class="nm">${esc(S.name.trim() || "Alex")}, ${age() || 27}</div>
-      <div class="loc">${place ? (S.country ? flag(S.country) + " " : "") + esc(place) : esc(S.job || "Product designer")}</div>
+      <div class="nm">${esc([S.name.trim() || (LIVE ? "" : "Alex"), age() || (LIVE ? "" : 27)].filter(Boolean).join(", "))}</div>
+      <div class="loc">${place ? (S.country ? flag(S.country) + " " : "") + esc(place) : esc(S.job || (LIVE ? "" : "Product designer"))}</div>
       <div class="bio ${S.bio.trim() ? "" : "add"}" ${S.bio.trim() ? "" : `data-page="edit"`}>${esc(S.bio.trim() || t("add_bio"))}</div>
       <div class="acts3">
         <button data-page="settings"><span class="b">${svg(ICONS2.settings)}</span>${esc(t("settings"))}</button>
@@ -928,7 +957,7 @@ function renderPage(c, page) {
     const regionLabel = D.region ? t(REGIONS.find(r => r[0] === D.region)[1]) : null;
     h = `<div class="slabel" style="padding-top:8px">${esc(t("edit_photos_title"))}</div><div class="photos" style="padding:0 16px">` +
       Array.from({ length: 6 }, (_, i) => { const p = D.photos[i];
-        return `<div class="slot ${p != null ? "filled" : ""}" data-eslot="${i}">${p != null ? `<canvas data-seed="${p}" data-idx="${i}"></canvas>` : ""}
+        return `<div class="slot ${p != null ? "filled" : ""}" data-eslot="${i}">${p != null ? `${art(p, i)}` : ""}
         <span class="badge">${p != null ? icon.close : icon.plus}</span></div>`; }).join("") +
       `</div><div class="hint" style="text-align:start;padding:0 20px">${esc(t("edit_main_photo"))}</div>
       <div class="rowcard plus" data-page="plus" style="margin:14px 16px 0"><div class="i" style="background:rgba(255,255,255,.18);color:#F5A524">${svg(P.medal)}</div>
@@ -995,7 +1024,7 @@ function renderPage(c, page) {
         <div class="tgrow" id="onl">${bub(ICONS2.dot, "#14B8A6", 42)}<div class="prow"><div class="tx"><b style="font-size:14px">${esc(t("online_status"))}</b><span>${esc(t("online_status_body"))}</span></div></div><span style="flex:1"></span>${sw(X.online)}</div></div>`;
   } else if (page === "blocked") {
     h = `<p class="sub" style="padding:0 20px;margin:0 0 16px">${esc(t("blocked_body"))}</p>` + (X.blocked.length ?
-      X.blocked.map(([n, a, seed], i) => `<div style="display:flex;align-items:center;gap:14px;padding:10px 20px">${avatar(seed, 52)}<b style="flex:1;font-size:16px;font-weight:600">${esc(n)}, ${a}</b>
+      X.blocked.map(([n, a, seed], i) => `<div style="display:flex;align-items:center;gap:14px;padding:10px 20px">${avatar(seed, 52)}<b style="flex:1;font-size:16px;font-weight:600">${esc([n, a].filter(Boolean).join(", "))}</b>
         <button class="chip" style="background:none;border:1.5px solid var(--primary);color:var(--primary);text-transform:uppercase;font-size:12px" data-unblock="${i}">${esc(t("unblock"))}</button></div>`).join("")
       : `<div style="text-align:center;padding-top:80px">${bub(ICONS2.block, "#64748B", 88)}<p style="color:var(--muted);font-size:16px;font-weight:600;margin-top:16px">${esc(t("blocked_empty"))}</p></div>`);
   } else if (page === "email") {
@@ -1005,8 +1034,8 @@ function renderPage(c, page) {
       : `<div style="padding:0 28px">${bub(ICONS2.mail, "#5B4CF0", 56)}<h1 style="margin-top:18px">${esc(t("email_link_title"))}</h1><p class="sub">${esc(t("email_link_body"))}</p>
         <input class="field" id="em" type="email" placeholder="name@example.com" value="${esc(X.emailDraft)}">
         ${X.emailStage === 1 ? `<input class="field" id="code" inputmode="numeric" maxlength="6" placeholder="${esc(t("code_label"))}" style="margin-top:12px" value="${esc(X.code)}">
-          <div class="hint" style="text-align:start">${esc(t("code_sent_to", X.emailDraft))} · ${esc(t("demo_code_hint"))}</div>` : ""}
-        <div class="err" id="emErr" hidden>${esc(t("email_error"))}</div></div>`;
+          <div class="hint" style="text-align:start">${esc(t("code_sent_to", X.emailDraft))}${LIVE ? "" : " · " + esc(t("demo_code_hint"))}</div>` : ""}
+        <div class="err" id="emErr" ${LIVE && LIVE.emailErr ? "" : "hidden"}>${esc(LIVE && LIVE.emailErr ? LIVE.emailErr : t("email_error"))}</div></div>`;
   } else if (page === "logout") {
     h = `<div class="heroc" style="padding-top:110px"><div class="big" style="background:color-mix(in srgb, var(--primary) 12%, transparent);color:var(--primary)">${svg(ICONS2.logout, 52)}</div>
       <h1>${esc(t("logout_page_title"))}</h1><p>${esc(t("logout_page_body"))}</p></div>`;
@@ -1099,13 +1128,13 @@ function renderPage(c, page) {
   const on = (sel, fn) => { const el = c.querySelector(sel); if (el) el.addEventListener("click", fn); };
   const again = () => { const y = c.scrollTop; render(); c.scrollTop = y; };
   c.querySelectorAll("[data-theme]").forEach(b => b.addEventListener("click", () => { X.theme = b.dataset.theme; dark = X.theme === "theme_dark"; again(); }));
-  c.querySelectorAll("[data-reach]").forEach(b => b.addEventListener("click", () => { X.global = b.dataset.reach === "1"; if (X.global) X.region = null; again(); }));
-  c.querySelectorAll("[data-show]").forEach(b => b.addEventListener("click", () => { X.showMe = b.dataset.show; again(); }));
+  c.querySelectorAll("[data-reach]").forEach(b => b.addEventListener("click", () => { X.global = b.dataset.reach === "1"; if (X.global) X.region = null; liveFiltersChanged(); again(); }));
+  c.querySelectorAll("[data-show]").forEach(b => b.addEventListener("click", () => { X.showMe = b.dataset.show; X.showMeSet = true; if (LIVE) liveSaveProfile({ quiet:true }); liveFiltersChanged(); again(); }));
   c.querySelectorAll("[data-rel]").forEach(b => b.addEventListener("click", () => { const r = b.dataset.rel;
-    X.religions = X.religions.includes(r) ? X.religions.filter(x => x !== r) : [...X.religions, r]; again(); }));
+    X.religions = X.religions.includes(r) ? X.religions.filter(x => x !== r) : [...X.religions, r]; liveFiltersChanged(); again(); }));
   c.querySelectorAll("[data-reason]").forEach(b => b.addEventListener("click", () => { X.reason = b.dataset.reason; again(); }));
   c.querySelectorAll("[data-unblock]").forEach(b => b.addEventListener("click", () => { const p = X.blocked[+b.dataset.unblock];
-    dialog("", t("unblock_title", p[0]), t("unblock_body"), [[t("cancel"), () => {}, "m"], [t("unblock"), () => { X.blocked = X.blocked.filter(x => x !== p); again(); }]]); }));
+    dialog("", t("unblock_title", p[0]), t("unblock_body"), [[t("cancel"), () => {}, "m"], [t("unblock"), () => { if (LIVE) liveUnblock(p[3]); X.blocked = X.blocked.filter(x => x !== p); again(); }]]); }));
   if (page === "edit") {
     const D = S.draft;
     const canSave = () => D.name.trim() && !(D.year.length === 4 && 2026 - parseInt(D.year, 10) < 18) && D.photos.length && (D.country !== "ET" || D.region);
@@ -1119,7 +1148,7 @@ function renderPage(c, page) {
       upd(); }); };
     inp("#eName", "name"); inp("#eDay", "day", 1); inp("#eMonth", "month", 1); inp("#eYear", "year", 1); inp("#eBio", "bio"); inp("#eJob", "job"); inp("#eSchool", "school");
     c.querySelectorAll("[data-eslot]").forEach(el => el.addEventListener("click", () => { const i = +el.dataset.eslot;
-      if (D.photos[i] != null) D.photos.splice(i, 1); else D.photos.push(5 + D.photos.length * 13); again(); }));
+      if (D.photos[i] != null) D.photos.splice(i, 1); else if (LIVE) { pickPhoto(url => { D.photos.push(url); again(); }); return; } else D.photos.push(5 + D.photos.length * 13); again(); }));
     c.querySelectorAll("[data-egoal]").forEach(b => b.addEventListener("click", () => { D.goal = b.dataset.egoal; again(); }));
     c.querySelectorAll("[data-erel]").forEach(b => b.addEventListener("click", () => { D.religion = b.dataset.erel; again(); }));
     c.querySelectorAll("[data-eint]").forEach(b => b.addEventListener("click", () => { const n = b.dataset.eint;
@@ -1127,6 +1156,7 @@ function renderPage(c, page) {
     on("#eCountry", () => openSheet("country", D));
     on("#eRegion", () => openSheet("region", D));
     document.getElementById("saveEdit").addEventListener("click", () => {
+      if (LIVE) { liveSaveEdit(D); return; }
       Object.assign(S, { name:D.name.trim(), day:D.day, month:D.month, year:D.year, country:D.country, region:D.country === "ET" ? D.region : null, goal:D.goal,
         religion:D.religion, bio:D.bio.trim(), interests:[...D.interests], photos:[...D.photos], job:D.job.trim(), school:D.school.trim() });
       pop(); });
@@ -1135,7 +1165,7 @@ function renderPage(c, page) {
   on("#regionFilter", () => openRegionFilter());
   on("#verRow", () => { X.verified = !X.verified; again(); });
   on("#ghostSw", () => { if (!X.ghost && !X.premium) dialog(`<div style="color:var(--primary)">${svg(P.medal, 36)}</div>`, t("ghost_plus_title"), t("ghost_plus_body"),
-      [[t("maybe_later"), () => {}, "m"], [t("get_plus"), () => push("plus")]]); else { X.ghost = !X.ghost; again(); } });
+      [[t("maybe_later"), () => {}, "m"], [t("get_plus"), () => push("plus")]]); else if (LIVE) liveGhost(!X.ghost); else { X.ghost = !X.ghost; again(); } });
   on("#rcpt", () => { X.receipts = !X.receipts; again(); });
   on("#onl", () => { X.online = !X.online; again(); });
   on("#plusClose", pop);
@@ -1165,14 +1195,14 @@ function renderPage(c, page) {
   const em = c.querySelector("#em"); if (em) em.addEventListener("input", e => { X.emailDraft = e.target.value.trim(); if (X.emailStage === 1) { X.emailStage = 0; X.code = ""; again(); em.focus(); return; }
     c.querySelector("#snd").disabled = !X.emailDraft; });
   const cd = c.querySelector("#code"); if (cd) cd.addEventListener("input", e => { e.target.value = e.target.value.replace(/\D/g, ""); X.code = e.target.value; c.querySelector("#cnf").disabled = X.code.length !== 6; });
-  on("#snd", () => { if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(X.emailDraft)) { c.querySelector("#emErr").hidden = false; return; } X.emailStage = 1; again(); });
-  on("#cnf", () => { X.email = X.emailDraft; X.emailStage = 2; again(); });
+  on("#snd", () => { if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(X.emailDraft)) { c.querySelector("#emErr").hidden = false; return; } if (LIVE) { liveEmailSend(); return; } X.emailStage = 1; again(); });
+  on("#cnf", () => { if (LIVE) { liveEmailConfirm(); return; } X.email = X.emailDraft; X.emailStage = 2; again(); });
   on("#chg", () => { X.emailStage = 0; X.emailDraft = ""; X.code = ""; again(); });
-  on("#lo", () => { S = fresh(); render(); });
+  on("#lo", () => { if (TG) { TG.close(); return; } S = fresh(); render(); });
   on("#cx", pop);
   on("#del", () => dialog(`<div style="color:var(--error)">${svg(ICONS2.trash, 32)}</div>`, t("final_title"), t("final_body"),
-    [[t("cancel"), () => {}, ""], [t("delete_forever"), () => { S.pages = ["deleted"]; render(); }, "r"]]));
-  on("#home", () => { S = fresh(); render(); });
+    [[t("cancel"), () => {}, ""], [t("delete_forever"), () => { if (LIVE) { liveDeleteAccount(); return; } S.pages = ["deleted"]; render(); }, "r"]]));
+  on("#home", () => { if (LIVE) { try { localStorage.removeItem(SAVE); } catch (e) {} TG.close(); return; } S = fresh(); render(); });
   requestAnimationFrame(paintCanvases);
 }
 function openRegionFilter() {
@@ -1181,7 +1211,7 @@ function openRegionFilter() {
   ov.innerHTML = `<div class="scrim" id="scrim"><div class="sheet" onclick="event.stopPropagation()"><div class="handle"></div><h2>${esc(t("cp_choose_region"))}</h2><div style="height:12px"></div>
     <div class="list">${items.map((c, i) => `<div class="item ${(X.region || "") === c ? "sel" : ""}" data-pick="${c}"><span class="lead">${icon.place}</span><span class="nm">${esc(label(c))}</span>
       ${(X.region || "") === c ? `<span style="color:var(--primary)">${icon.check}</span>` : ""}</div>${i === 0 ? `<div class="divider"></div>` : ""}`).join("")}</div></div></div>`;
-  ov.querySelectorAll("[data-pick]").forEach(el => el.addEventListener("click", () => { X.region = el.dataset.pick || null; ov.innerHTML = ""; render(); }));
+  ov.querySelectorAll("[data-pick]").forEach(el => el.addEventListener("click", () => { X.region = el.dataset.pick || null; liveFiltersChanged(); ov.innerHTML = ""; render(); }));
   document.getElementById("scrim").addEventListener("click", () => { ov.innerHTML = ""; });
 }
 
@@ -1197,7 +1227,7 @@ function wire() {
   on("#countryBtn", "click", () => openSheet("country"));
   on("#regionBtn", "click", () => openSheet("region"));
   on("[data-slot]", "click", e => { const i = +e.currentTarget.dataset.slot;
-    if (S.photos[i] != null) S.photos.splice(i, 1); else S.photos.push(5 + S.photos.length * 13); render(); });
+    if (S.photos[i] != null) S.photos.splice(i, 1); else if (LIVE) { pickPhoto(url => { S.photos.push(url); render(); }); return; } else S.photos.push(5 + S.photos.length * 13); render(); });
   on("#bio", "input", e => { S.bio = e.target.value.slice(0, 300);
     document.getElementById("cnt").textContent = t("bio_counter", S.bio.length, 300);
     document.getElementById("cnt").classList.toggle("max", S.bio.length >= 300);
@@ -1241,6 +1271,7 @@ function openSheet(kind, obj = S) {
 document.getElementById("next").addEventListener("click", () => {
   if (S.finished) { S = fresh(); render(); return; }
   if (S.step < STEPS - 1) { S.step++; S.photo = 0; document.getElementById("content").scrollTop = 0; render(); }
+  else if (LIVE) liveFinishOnboarding();
   else { S.finished = true; render(); }
 });
 document.getElementById("back").addEventListener("click", () => {
@@ -1302,7 +1333,8 @@ render = function () {
   inTG("6.1", w => backStep() ? w.BackButton.show() : w.BackButton.hide());
   save();
 };
-function save() { try { localStorage.setItem(SAVE, JSON.stringify({ lang, langChosen, S: { ...S, set: { ...S.set, receipt: null, pending: false } } })); } catch (e) {} }
+function save() { try { const keep = LIVE ? { ...S, chat: fresh().chat, disc: null, pages: [], set: { ...S.set, blocked: [], receipt: null, pending: false } } : { ...S, set: { ...S.set, receipt: null, pending: false } };
+  localStorage.setItem(SAVE, JSON.stringify({ lang, langChosen, S: keep })); } catch (e) {} }
 try {
   const old = JSON.parse(localStorage.getItem(SAVE));
   if (old) { const f = fresh(); S = { ...f, ...old.S, set: { ...f.set, ...old.S.set }, chat: { ...f.chat, ...old.S.chat } }; lang = old.lang; langChosen = old.langChosen; }
@@ -1318,7 +1350,403 @@ if (TG) {
 addEventListener("pagehide", save);
 document.addEventListener("visibilitychange", () => { if (document.hidden) save(); });
 addEventListener("resize", () => requestAnimationFrame(paintCanvases));
+/* ==================== Supabase (live data inside Telegram) ====================
+   Outside Telegram (browser preview) LIVE stays null and every screen keeps its demo data.
+   Inside Telegram, the signed initData is sent with every call, the same way the current
+   Mini App (tebesa-web) does it. Functions: rapid-processor (profile, discover, swipes,
+   likes, matches, notifications, status, ghost, delete), tebesa-chat, tebesa-photos.
+   Payments and plans are NOT wired here yet (owner's rule): the Plus / pay pages stay as they are. */
+const SB_URL = "https://wisemrodjophhzcnkmst.supabase.co";
+const SB_KEY = "sb_publishable_lfGEMbXwTAxXBTATVFnFxA_SItmRBs2";   // public key, same as tebesa-web
+const SB_HEADERS = { "Content-Type": "application/json", apikey: SB_KEY, Authorization: "Bearer " + SB_KEY };
+async function api(fn, body, ms = 20000) {
+  const ctrl = new AbortController(), killer = setTimeout(() => ctrl.abort(), ms);
+  let r;
+  try {
+    r = await fetch(`${SB_URL}/functions/v1/${fn}`, { method: "POST", signal: ctrl.signal, headers: SB_HEADERS,
+      body: JSON.stringify({ initData: TG.initData, ...body }) });
+  } catch (e) { throw new Error(e && e.name === "AbortError" ? "timeout" : "network_error"); }
+  finally { clearTimeout(killer); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || "http_" + r.status);
+  return j;
+}
+const appApi = b => api("rapid-processor", b);
+const chatApi = b => api("tebesa-chat", b);
+
+// The database stores English labels (same values as tebesa-web); the screens use codes.
+const GENDER_DB = { gender_woman: "Woman", gender_man: "Man" };
+const SHOW_DB = { show_women: "Woman", show_men: "Man", show_everyone: "Everyone" };
+const REGION_DB = { addis_ababa: "Addis Ababa", afar: "Afar Region", amhara: "Amhara Region", benishangul_gumuz: "Benishangul-Gumuz Region",
+  central_ethiopia: "Central Ethiopia Regional State", dire_dawa: "Dire Dawa", gambela: "Gambela Region", harari: "Harari Region",
+  oromia: "Oromia Region", sidama: "Sidama Region", somali: "Somali Region", south_ethiopia: "South Ethiopia Regional State",
+  south_west_ethiopia: "South West Ethiopia Peoples' Region", tigray: "Tigray Region" };
+const RELIGION_DB = { ethiopian_orthodox: "Ethiopian Orthodox", protestant: "Protestant", catholic: "Catholic", muslim: "Muslim",
+  seventh_day_adventist: "Seventh-day Adventist", jehovahs_witness: "Jehovah's Witness", other_christian: "Other Christian",
+  traditional: "Traditional/Indigenous belief", none: "No religion", prefer_not_to_say: "Prefer not to say" };
+const codeOf = (map, label) => Object.keys(map).find(k => map[k] === label) || null;
+const enCountry = c => { try { return new Intl.DisplayNames(["en"], { type: "region" }).of(c) || c; } catch (e) { return c; } };
+const ERR_TEXT = {
+  name_required: "Your name needs at least 2 letters.", invalid_birthday: "Please check your date of birth.",
+  must_be_18: "You need to be 18 or older.", invalid_gender: "Please choose Woman or Man.", invalid_interest: "Please choose who you want to see.",
+  network_error: "No internet connection. Please try again.", timeout: "Tebesa is slow to answer. Please try again.",
+  rate_limited: "Too many tries. Please wait a minute.", account_restricted: "Your account is restricted. Contact @tebesaadmin.",
+  unauthorized: "Please close and reopen Tebesa from the bot.", gold_required: "This is a Tebesa Plus feature.",
+  upgrade_required: "Match first to keep chatting.", prematch_limit: "You've used today's messages before matching.",
+  blocked: "You can't message this person.", not_matched: "You need to match first.", not_found: "This profile is no longer available.",
+  too_long: "That message is too long.", email_in_use: "This email already belongs to another Tebesa account.",
+  already_linked: "This account already has a different email.",
+};
+const errText = e => ERR_TEXT[e && e.message] || "Something went wrong (" + ((e && e.message) || e) + "). Please try again.";
+function toast(msg) {
+  let el = document.getElementById("toast");
+  if (!el) { el = document.createElement("div"); el.id = "toast"; document.body.appendChild(el); }
+  el.textContent = msg; el.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => { el.hidden = true; }, 2600);
+}
+function ago(iso) {
+  const m = Math.floor((Date.now() - new Date(iso).getTime()) / 60000);
+  if (!(m >= 0)) return ""; if (m < 1) return "now"; if (m < 60) return m + "m";
+  const h = Math.floor(m / 60); return h < 24 ? h + "h" : Math.floor(h / 24) + "d";
+}
+
+// A server profile -> the same array shape the screens already use:
+// [first name, age, distance (number = km, or a place name), photo URL, likes-you flag, id, details]
+function toPerson(pr, likes = 0) {
+  const [nm, ag] = String(pr.name || "").split(", ");
+  const km = /^(\d+) km away$/.exec(pr.distance || "");
+  const p = [nm || "Tebesa member", ag ? +ag : "", km ? +km[1] : (pr.distance || ""), pr.image || "", likes ? 1 : 0, pr.id,
+    { match: pr.match ?? 60, bio: pr.bio || "", photos: pr.photos || (pr.image ? [pr.image] : []), interests: pr.interests || [] }];
+  const old = LIVE.people[pr.id];
+  if (old && !pr.photos && old[6]) { p[6] = old[6]; if (!p[1]) p[1] = old[1]; if (!p[2]) p[2] = old[2]; }
+  LIVE.people[pr.id] = p;
+  return p;
+}
+
+// Only redraw by itself when the person is not typing in a form.
+function softRender() {
+  if (!S.finished) return;
+  const page = S.pages.at(-1), a = document.activeElement, typing = a && a.id === "msgIn";
+  if (page && page !== "chat" && page !== "blocked") return;
+  render();
+  if (typing) { const i = document.getElementById("msgIn"); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }
+}
+
+/* ---- profile ---- */
+function applyServerProfile(pr) {
+  const u = pr.user || {};
+  S.name = (u.name || S.name || "").slice(0, 24);
+  const d = /^(\d{4})-(\d{2})-(\d{2})/.exec(u.dob || "");
+  if (d) { S.year = d[1]; S.month = String(+d[2]); S.day = String(+d[3]); }
+  S.gender = codeOf(GENDER_DB, pr.gender) || S.gender;
+  S.set.showMe = codeOf(SHOW_DB, pr.interest) || S.set.showMe; S.set.showMeSet = true;
+  S.religion = codeOf(RELIGION_DB, pr.religion) || S.religion;
+  const region = codeOf(REGION_DB, u.city);
+  if (region) { S.country = "ET"; S.region = region; }
+  else if (u.city) { const c = COUNTRIES.find(x => enCountry(x) === u.city); if (c) { S.country = c; S.region = null; } }
+  S.bio = u.bio || ""; S.school = u.educationLevel || S.school || "";
+  S.photos = Array.isArray(pr.photos) ? pr.photos.filter(x => typeof x === "string" && x) : [];
+  S.interests = Array.isArray(pr.selectedInterests) ? pr.selectedInterests.slice(0, 10) : [];
+  // goal and job are not stored by the server yet: they stay on this device.
+}
+function profileBody() {
+  const pad = v => String(v).padStart(2, "0");
+  return { profile: {
+    language: lang, gender: GENDER_DB[S.gender] || "", interest: SHOW_DB[S.set.showMe] || "Everyone",
+    goal: S.goal || "", religion: RELIGION_DB[S.religion] || "",
+    photos: S.photos.filter(x => typeof x === "string" && x), selectedInterests: S.interests,
+    user: { name: S.name.trim(), dob: `${S.year}-${pad(S.month)}-${pad(S.day)}`,
+      city: S.country === "ET" ? (REGION_DB[S.region] || "") : S.country ? enCountry(S.country) : "",
+      bio: S.bio.trim(), educationLevel: (S.school || "").trim() } } };
+}
+async function liveSaveProfile({ quiet = false } = {}) {
+  try {
+    const out = await appApi({ action: "save", ...profileBody() });
+    if (Array.isArray(out.photos)) S.photos = out.photos;
+    if (out.completion) LIVE.completion = out.completion;
+    LIVE.hasProfile = true;
+    return true;
+  } catch (e) {
+    if (!quiet) dialog("", t("edit_profile"), errText(e), [[t("done"), () => {}]]); else toast(errText(e));
+    return false;
+  }
+}
+async function liveFinishOnboarding() {
+  if (LIVE.busy.save) return;
+  // No "show me" step in onboarding: default to the other gender, like tebesa-web.
+  if (!S.set.showMeSet) S.set.showMe = S.gender === "gender_man" ? "show_women" : "show_men";
+  const b = document.getElementById("next"); LIVE.busy.save = true; b.disabled = true; b.textContent = "…";
+  const ok = await liveSaveProfile();
+  LIVE.busy.save = false;
+  if (!ok) { updateFooter(); return; }
+  S.finished = true; S.tab = "home"; render(); liveRefresh();
+}
+async function liveSaveEdit(D) {
+  if (LIVE.busy.save) return;
+  const keys = ["name","day","month","year","country","region","goal","religion","bio","interests","photos","job","school"];
+  const before = {}; keys.forEach(k => before[k] = S[k]);
+  Object.assign(S, { name:D.name.trim(), day:D.day, month:D.month, year:D.year, country:D.country, region:D.country === "ET" ? D.region : null, goal:D.goal,
+    religion:D.religion, bio:D.bio.trim(), interests:[...D.interests], photos:[...D.photos], job:D.job.trim(), school:D.school.trim() });
+  const btn = document.getElementById("saveEdit"); LIVE.busy.save = true; if (btn) { btn.disabled = true; btn.textContent = "…"; }
+  const ok = await liveSaveProfile();
+  LIVE.busy.save = false;
+  if (ok) { pop(); return; }
+  Object.assign(S, before); if (btn) { btn.disabled = false; btn.textContent = t("save"); }
+}
+// Photos: shrink, upload to storage (tebesa-photos), keep the link. Falls back to sending the image inline, like tebesa-web.
+function pickPhoto(cb) {
+  const inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/*";
+  inp.onchange = async () => {
+    const f = inp.files && inp.files[0]; if (!f) return;
+    toast("…");
+    try {
+      const data = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(f); });
+      const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = data; });
+      const sc = Math.min(1, 1000 / Math.max(img.width, img.height)), cv = document.createElement("canvas");
+      cv.width = Math.round(img.width * sc); cv.height = Math.round(img.height * sc);
+      cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+      let url = cv.toDataURL("image/jpeg", 0.8);
+      try { const up = await api("tebesa-photos", { action: "upload", image: url }, 90000); if (up && up.url) url = up.url; }
+      catch (e) { console.warn("photo upload failed, sending inline", e); }
+      document.getElementById("toast").hidden = true;
+      cb(url);
+    } catch (e) { toast(errText(e)); }
+  };
+  inp.click();
+}
+
+/* ---- everything on the home, likes and chats tabs ---- */
+async function liveRefresh() {
+  if (!LIVE.hasProfile) return;
+  const [st, ms, ib, nt, tp, lk] = await Promise.allSettled([appApi({ action: "status" }), appApi({ action: "matches" }),
+    chatApi({ action: "inbox" }), appApi({ action: "notifications" }), appApi({ action: "top_picks", filters: liveFilters() }), appApi({ action: "likes" })]);
+  const ok = r => r.status === "fulfilled" ? r.value : null;
+  const status = ok(st), matches = ok(ms), inbox = ok(ib), notifs = ok(nt), top = ok(tp), likes = ok(lk);
+  if (status) {
+    LIVE.status = status; S.set.premium = !!status.gold; S.set.ghost = !!status.ghost_mode;
+    LIKES = status.likes || 0; LIVE.notifUnread = status.unread || 0;
+  }
+  if (matches) { LIVE.matchIds = (matches.matches || []).map(p => toPerson(p).at(5)); MATCHES = LIVE.matchIds.length; }
+  if (inbox) {
+    LIVE.threads = inbox.threads || {}; UNREAD = inbox.unread || 0;
+    Object.values(inbox.peers || {}).forEach(pr => { if (!LIVE.people[pr.id]) toPerson(pr); });
+  }
+  if (notifs) { LIVE.notifs = notifs.items || []; LIVE.notifUnread = notifs.unread || 0; }
+  if (top) LIVE.top = (top.profiles || []).map(p => toPerson(p));
+  if (likes) { LIVE.likes = likes; if (!likes.locked) (likes.profiles || []).forEach(p => toPerson(p, 1)); LIKES = likes.count || 0; }
+  syncChats();
+  if (!LIVE.deckLoaded) liveLoadDeck();
+  if ([st, ms, ib].every(r => r.status === "rejected")) toast(errText(st.reason));
+  softRender();
+}
+// Build the chat lists the screens use (S.chat.matches / S.chat.convos) from the server data.
+function syncChats() {
+  const C = S.chat;
+  C.matches = [...LIVE.matchIds];
+  const convos = {};
+  Object.entries(LIVE.threads).forEach(([id, th]) => {
+    if (!LIVE.people[id]) return;
+    convos[id] = LIVE.msgs[id] && LIVE.msgs[id].length ? LIVE.msgs[id] : [[th.lastFromMe ? 1 : 0, th.last]];
+  });
+  Object.entries(LIVE.msgs).forEach(([id, m]) => { if (!convos[id] && m.length && LIVE.people[id]) convos[id] = m; });
+  C.convos = convos;
+}
+async function liveReadNotifications() {
+  try { await appApi({ action: "notifications_read" }); LIVE.notifs.forEach(n => n.read = true); LIVE.notifUnread = 0; softRender(); } catch (e) {}
+}
+function renderLikes(c) {
+  const L = LIVE.likes || { locked: true, count: 0, profiles: [] };
+  const list = L.locked ? [] : (L.profiles || []).map(pr => LIVE.people[pr.id]).filter(Boolean);
+  c.innerHTML = `<div style="padding:16px">
+    <div class="rowcard plus" ${L.locked ? `data-page="plus"` : ""} style="margin:0 0 16px"><div class="i" style="background:rgba(255,255,255,.18);color:#F5A524">${svg(P.heart)}</div>
+      <div class="tx"><b>${esc(t("notif_likes_title", L.count || 0))}</b><span>${esc(L.locked ? t("notif_likes_body") : t("perk_likes"))}</span></div>
+      ${L.locked ? `<span class="up">${esc(t("home_upgrade"))}</span>` : ""}</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">${list.map(p => `<div class="pick" style="width:auto;height:220px" data-person="${esc(pid(p))}">${art(p[3], 0)}<div class="sh"></div>
+      <div class="nm"><b>${esc([p[0], p[1]].filter(Boolean).join(", "))}</b><span>${esc(placeOf(p))}</span></div></div>`).join("")}</div>
+    ${!L.locked && !list.length ? `<div class="hint" style="padding:30px 0">${esc(t("home_no_activity"))}</div>` : ""}</div>`;
+  c.querySelectorAll("[data-person]").forEach(el => el.addEventListener("click", () => { S.personId = el.dataset.person; push("person"); }));
+  wirePages(c);
+  requestAnimationFrame(paintCanvases);
+}
+
+/* ---- discover ---- */
+function liveFilters() {
+  const X = S.set;
+  return { city: X.global || !X.region ? "" : REGION_DB[X.region], religions: X.religions.map(r => RELIGION_DB[r]).filter(Boolean) };
+}
+function liveFiltersChanged() { if (!LIVE) return; LIVE.deck = []; LIVE.hist = []; LIVE.deckLoaded = false; LIVE.limit = ""; }
+async function liveLoadDeck() {
+  if (LIVE.busy.deck || !LIVE.hasProfile) return;
+  LIVE.busy.deck = true;
+  try {
+    const out = await appApi({ action: "discover", filters: liveFilters() });
+    const have = new Set(LIVE.deck.map(pid));
+    (out.profiles || []).forEach(pr => { if (!have.has(pr.id)) LIVE.deck.push(toPerson(pr)); });
+    LIVE.limit = out.limitReached ? "You've used today's free swipes. More at " + new Date(out.resetAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) + "." : "";
+  } catch (e) { toast(errText(e)); }
+  LIVE.busy.deck = false; LIVE.deckLoaded = true;
+  if ((S.tab === "discover" || S.tab === "home") && !S.pages.length) render();
+}
+async function liveSwipe(id, dir) {
+  try {
+    const out = await appApi({ action: "swipe", target: id, dir });
+    LIVE.deck = LIVE.deck.filter(p => pid(p) !== id); LIVE.top = LIVE.top.filter(p => pid(p) !== id);
+    if (out.matched) { toast(t("you_matched_with", nameOf(id))); liveRefresh(); }
+    return out;
+  } catch (e) {
+    if (e.message === "swipe_limit") { LIVE.deck = []; LIVE.limit = "You've used today's free swipes."; }
+    toast(errText(e)); throw e;
+  }
+}
+async function liveDeckSwipe(dir) {
+  const p = LIVE.deck.shift(); if (!p) return;
+  render();
+  try { await liveSwipe(pid(p), dir); LIVE.hist = [pid(p)]; }          // only the very last swipe can be rewound
+  catch (e) { if (e.message !== "swipe_limit") LIVE.deck.unshift(p); }
+  if (LIVE.deck.length < 3 && !LIVE.limit) liveLoadDeck();
+  if (S.tab === "discover" && !S.pages.length) render();
+}
+async function liveRewind() {
+  if (!S.set.premium) { dialog(`<div style="color:var(--primary)">${svg(P.medal, 36)}</div>`, t("rewind"), t("perk_rewind"), [[t("maybe_later"), () => {}, "m"], [t("get_plus"), () => push("plus")]]); return; }
+  const id = LIVE.hist.at(-1); if (!id) return;
+  try {
+    const out = await appApi({ action: "rewind", target: id });
+    LIVE.hist = [];
+    if (out.profile) LIVE.deck.unshift(toPerson(out.profile));
+    render();
+  } catch (e) { LIVE.hist = []; toast(e.message === "already_matched" ? "You already matched. Use Unmatch instead." : errText(e)); render(); }
+}
+
+/* ---- chat ---- */
+const toMsgs = list => list.map(m => [m.from === "me" ? 1 : 0, m.text]);
+async function liveOpenChat(n) {
+  clearInterval(LIVE.chatTimer);
+  const load = async () => {
+    if (S.chatId !== n || S.pages.at(-1) !== "chat") { clearInterval(LIVE.chatTimer); return; }
+    try {
+      const out = await chatApi({ action: "history", target: n });
+      const pending = (LIVE.msgs[n] || []).filter(m => m[3]);
+      LIVE.msgs[n] = [...toMsgs(out.messages || []), ...pending];
+      LIVE.online[n] = !!(out.peer && out.peer.online);
+      if ((out.messages || []).some(m => m.from === "them" && !m.read)) {
+        chatApi({ action: "read", target: n }).then(() => { if (LIVE.threads[n]) { UNREAD = Math.max(0, UNREAD - LIVE.threads[n].unread); LIVE.threads[n].unread = 0; } }, () => {});
+      }
+      syncChats(); if (S.chatId === n && S.pages.at(-1) === "chat") softRender();
+    } catch (e) {
+      clearInterval(LIVE.chatTimer);
+      if (["not_matched", "blocked", "not_found"].includes(e.message)) { toast(errText(e)); if (S.pages.at(-1) === "chat") pop(); }
+    }
+  };
+  await load();
+  LIVE.chatTimer = setInterval(() => { if (!document.hidden) load(); }, 5000);
+}
+async function liveSend(n, text) {
+  const tmp = [1, text, null, true];
+  LIVE.msgs[n] = [...(LIVE.msgs[n] || S.chat.convos[n] || []), tmp]; syncChats(); render();
+  try {
+    await chatApi({ action: "send", target: n, text });
+    tmp.length = 2;                                                    // no longer "sending"
+    LIVE.threads[n] = { ...(LIVE.threads[n] || { unread: 0 }), last: text, lastAt: new Date().toISOString(), lastFromMe: true };
+  } catch (e) {
+    LIVE.msgs[n] = LIVE.msgs[n].filter(m => m !== tmp);
+    if (!S.chat.draft) S.chat.draft = text;
+    if (e.message === "upgrade_required" || e.message === "prematch_limit") noMatchDialog(); else toast(errText(e));
+  }
+  syncChats(); if (S.chatId === n && S.pages.at(-1) === "chat") softRender();
+}
+function liveClearChat(n) { delete LIVE.msgs[n]; delete LIVE.threads[n]; chatApi({ action: "clear", target: n }).catch(e => toast(errText(e))); }
+async function liveUnmatch(n) {
+  // Same as tebesa-web: unmatching = changing my like into a pass.
+  LIVE.matchIds = LIVE.matchIds.filter(x => x !== n); delete LIVE.msgs[n]; delete LIVE.threads[n]; MATCHES = LIVE.matchIds.length;
+  try { await appApi({ action: "swipe", target: n, dir: "pass" }); } catch (e) { toast(errText(e)); }
+  liveRefresh();
+}
+async function liveBlock(n) {
+  const p = person(n);
+  try { await chatApi({ action: "block", target: n }); }
+  catch (e) { toast(errText(e)); return; }
+  LIVE.matchIds = LIVE.matchIds.filter(x => x !== n); MATCHES = LIVE.matchIds.length;
+  delete LIVE.msgs[n]; delete LIVE.threads[n];
+  LIVE.deck = LIVE.deck.filter(x => pid(x) !== n); LIVE.top = LIVE.top.filter(x => pid(x) !== n);
+  S.set.blocked = [...S.set.blocked.filter(b => b[3] !== n), [p ? p[0] : "", "", p ? p[3] : "", n]];
+  syncChats(); pop();
+}
+function liveReport(n, key) { chatApi({ action: "report", target: n, reason: STRINGS.en[key] || key }).catch(e => toast(errText(e))); }
+async function liveLoadBlocked() {
+  try {
+    const out = await chatApi({ action: "blocked" });
+    S.set.blocked = (out.blocked || []).map(b => [b.name || "Tebesa member", "", b.image || "", b.id]);
+    if (S.pages.at(-1) === "blocked") render();
+  } catch (e) { toast(errText(e)); }
+}
+function liveUnblock(id) { chatApi({ action: "unblock", target: id }).then(() => { liveFiltersChanged(); liveRefresh(); }, e => toast(errText(e))); }
+
+/* ---- privacy, email, delete ---- */
+async function liveGhost(on) {
+  try { const out = await appApi({ action: "ghost_mode", on }); S.set.ghost = !!out.ghost_mode; render(); }
+  catch (e) {
+    if (e.message === "gold_required") dialog(`<div style="color:var(--primary)">${svg(P.medal, 36)}</div>`, t("ghost_plus_title"), t("ghost_plus_body"), [[t("maybe_later"), () => {}, "m"], [t("get_plus"), () => push("plus")]]);
+    else toast(errText(e));
+  }
+}
+// Add an email to this Telegram account: Supabase Auth sends a code, tebesa-gateway "email_link" attaches it (see claude/email-login.md).
+async function liveEmailSend() {
+  const X = S.set; LIVE.emailErr = "";
+  try {
+    const r = await fetch(SB_URL + "/auth/v1/otp", { method: "POST", headers: { "Content-Type": "application/json", apikey: SB_KEY },
+      body: JSON.stringify({ email: X.emailDraft.toLowerCase(), create_user: true }) });
+    if (!r.ok) LIVE.emailErr = r.status === 429 ? "Please wait a minute before asking for a new code." : "Could not send the code. Please check the email address.";
+    else { X.emailStage = 1; X.code = ""; }
+  } catch (e) { LIVE.emailErr = ERR_TEXT.network_error; }
+  render();
+}
+async function liveEmailConfirm() {
+  const X = S.set; LIVE.emailErr = "";
+  try {
+    const r = await fetch(SB_URL + "/auth/v1/verify", { method: "POST", headers: { "Content-Type": "application/json", apikey: SB_KEY },
+      body: JSON.stringify({ type: "email", email: X.emailDraft.toLowerCase(), token: X.code }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.access_token) LIVE.emailErr = "That code is wrong or has expired.";
+    else {
+      const g = await api("tebesa-gateway", { action: "email_link", access_token: j.access_token }).catch(e => ({ error: e.message }));
+      if (g.ok) { X.email = X.emailDraft.toLowerCase(); X.emailStage = 2; }
+      else LIVE.emailErr = ERR_TEXT[g.error] || "Could not add the email. Please try again.";
+    }
+  } catch (e) { LIVE.emailErr = ERR_TEXT.network_error; }
+  render();
+}
+async function liveDeleteAccount() {
+  try { await appApi({ action: "delete_account", confirm: true, reason: S.set.reason || "" }); }
+  catch (e) { dialog("", t("delete_account"), errText(e), [[t("done"), () => {}]]); return; }
+  clearInterval(LIVE.timer); clearInterval(LIVE.chatTimer);
+  try { localStorage.removeItem(SAVE); } catch (e) {}
+  S.pages = ["deleted"]; render();
+}
+
+/* ---- start ---- */
+async function liveStart() {
+  LIVE = { people: {}, deck: [], hist: [], top: [], likes: null, matchIds: [], threads: {}, msgs: {}, online: {}, notifs: [], notifUnread: 0,
+    status: null, completion: null, hasProfile: false, deckLoaded: false, limit: "", emailErr: "", busy: {}, timer: null, chatTimer: null };
+  // Demo people must never show up for a real user.
+  S.chat = { ...fresh().chat, matches: [], convos: {} }; S.set.blocked = []; S.disc = null; S.pages = [];
+  LIKES = 0; MATCHES = 0; UNREAD = 0;
+  document.getElementById("content").innerHTML = `<div class="nonew"><p>…</p></div>`;
+  let got = null;
+  try { got = await appApi({ action: "get" }); }
+  catch (e) { document.getElementById("content").innerHTML = `<div class="nonew"><p>${esc(errText(e))}</p><button class="btn" onclick="location.reload()">${esc(t("continue_btn"))}</button></div>`; return; }
+  if (got.exists) {
+    applyServerProfile(got.profile || {}); LIVE.completion = got.completion || null; LIVE.hasProfile = true;
+    S.finished = true; if (!["home","discover","likes","chats","me"].includes(S.tab)) S.tab = "home";
+  } else {
+    S.finished = false; S.photos = S.photos.filter(x => typeof x === "string");   // demo portraits are not real photos
+    if (["gender_nonbinary","gender_describe"].includes(S.gender)) S.gender = null;
+  }
+  render();
+  if (LIVE.hasProfile) liveRefresh();
+  LIVE.timer = setInterval(() => { if (!document.hidden && S.finished) liveRefresh(); }, 20000);
+}
+
 render();
+if (TG) liveStart();
 if (!langChosen) openLanguages();
 </script>
 </body>
