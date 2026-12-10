@@ -1001,8 +1001,9 @@ function renderPage(c, page) {
           <button class="chip ${X.global ? "sel" : ""}" data-reach="1">🌍 ${esc(t("reach_worldwide"))}</button></div>
           ${!X.global ? `<button class="select has" id="regionFilter" style="margin-top:14px"><span class="lead ico" style="color:var(--primary)">${icon.place}</span>
             <span class="val">${esc(X.region ? t(REGIONS.find(r => r[0] === X.region)[1]) : t("all_regions"))}</span><span style="color:var(--muted)">${icon.expand}</span></button>` : ""}</div>
-        <div class="sblock"><div style="display:flex"><span class="t" style="flex:1">${esc(t("age_range"))}</span><span class="h" style="font-size:14px">22 – 36</span></div>
-          <input type="range" min="18" max="60" value="36" style="width:100%;accent-color:#5B4CF0;margin-top:10px"></div>
+        <div class="sblock"><div style="display:flex"><span class="t" style="flex:1">${esc(t("age_range"))}</span><span class="h" id="ageLbl" style="font-size:14px">${X.ageMin ?? 18} – ${(X.ageMax ?? 60) >= 60 ? "60+" : X.ageMax}</span></div>
+          <input type="range" id="ageMin" min="18" max="60" value="${X.ageMin ?? 18}" style="width:100%;accent-color:#5B4CF0;margin-top:10px">
+          <input type="range" id="ageMax" min="18" max="60" value="${X.ageMax ?? 60}" style="width:100%;accent-color:#5B4CF0"></div>
         <div class="sblock"><div class="t">${esc(t("show_me"))}</div><div class="chips">${["show_women","show_men","show_everyone"].map(k =>
           `<button class="chip ${X.showMe === k ? "sel" : ""}" data-show="${k}">${esc(t(k))}</button>`).join("")}</div></div>
         <div class="sblock"><div class="t">${esc(t("cp_religion"))}</div><div class="h">${esc(t("religion_filter_hint"))}</div><div class="chips">${RELIGIONS.map(([code, key]) =>
@@ -1111,7 +1112,7 @@ function renderPage(c, page) {
       ${X.premium || X.pending ? "" : `<div style="display:flex;gap:10px;padding:24px">${PLANS.map(([id, unit, price, badge, usd]) => `<div class="plan ${X.plan === id ? "on" : ""}" data-plan="${id}">
         <div class="bd">${badge ? esc(t(badge)) : "&nbsp;"}</div><div class="n">1</div><div class="u">${esc(t(unit))}</div><div class="p">${esc(t("birr_amount", price))}</div><div class="p2">${esc(usd)}</div></div>`).join("")}</div>`}
       <div style="flex:1"></div>
-      <div style="padding:24px">${X.premium ? `<button class="btn-white" id="plusOff">Turn Plus off</button>` : X.pending ? ""
+      <div style="padding:24px">${X.premium ? (LIVE ? "" : `<button class="btn-white" id="plusOff">Turn Plus off</button>`) : X.pending ? ""
         : `<button class="btn-white" id="plusBuy">${esc(t("continue_price", t("birr_amount", sel[2]) + " · " + sel[4]))}</button>
         <div style="text-align:center;color:rgba(255,255,255,.7);font-size:12px;margin-top:10px">${esc(t("recurring"))}</div>`}</div></div>`;
   }
@@ -1164,6 +1165,14 @@ function renderPage(c, page) {
   on("#langRow", () => openLanguages());
   on("#regionFilter", () => openRegionFilter());
   on("#verRow", () => { X.verified = !X.verified; again(); });
+  // Age range: two sliders (lowest / highest age). 60 means "60 and older".
+  const ageIn = (id, key) => { const el = c.querySelector(id); if (!el) return;
+    el.addEventListener("input", e => { X[key] = +e.target.value;
+      if ((X.ageMin ?? 18) > (X.ageMax ?? 60)) { if (key === "ageMin") X.ageMax = X.ageMin; else X.ageMin = X.ageMax;
+        c.querySelector("#ageMin").value = X.ageMin; c.querySelector("#ageMax").value = X.ageMax; }
+      c.querySelector("#ageLbl").textContent = `${X.ageMin ?? 18} – ${(X.ageMax ?? 60) >= 60 ? "60+" : X.ageMax}`; });
+    el.addEventListener("change", () => { liveFiltersChanged(); save(); }); };
+  ageIn("#ageMin", "ageMin"); ageIn("#ageMax", "ageMax");
   on("#ghostSw", () => { if (!X.ghost && !X.premium) dialog(`<div style="color:var(--primary)">${svg(P.medal, 36)}</div>`, t("ghost_plus_title"), t("ghost_plus_body"),
       [[t("maybe_later"), () => {}, "m"], [t("get_plus"), () => push("plus")]]); else if (LIVE) liveGhost(!X.ghost); else { X.ghost = !X.ghost; again(); } });
   on("#rcpt", () => { X.receipts = !X.receipts; again(); });
@@ -1174,6 +1183,7 @@ function renderPage(c, page) {
   c.querySelectorAll("[data-method]").forEach(b => b.addEventListener("click", () => { X.method = b.dataset.method; again(); }));
   on("#payCardOpen", () => { X.cardOpened = true; openOutside(POLAR[X.plan || "week"]); again(); });
   on("#payCardDone", () => {
+    if (LIVE) { livePayNotReady(); return; }
     X.pending = true; X.pendingCard = true; again();
     setTimeout(() => { if (X.pending) { X.pending = false; X.premium = true; if (S.pages.at(-1) === "pay") render(); } }, 8000);
   });
@@ -1187,6 +1197,7 @@ function renderPage(c, page) {
     try { navigator.clipboard.writeText(b.dataset.copy); } catch (e) {}
     b.querySelector("span").textContent = t("copied"); setTimeout(() => { b.querySelector("span").textContent = t("copy"); }, 1500); }));
   on("#paySubmit", () => {
+    if (LIVE) { livePayNotReady(); return; }
     X.pending = true; X.pendingCard = false; again();
     setTimeout(() => { if (X.pending) { X.pending = false; X.premium = true; if (S.pages.at(-1) === "pay") render(); } }, 8000);
   });
@@ -1571,7 +1582,14 @@ function renderLikes(c) {
 /* ---- discover ---- */
 function liveFilters() {
   const X = S.set;
-  return { city: X.global || !X.region ? "" : REGION_DB[X.region], religions: X.religions.map(r => RELIGION_DB[r]).filter(Boolean) };
+  return { city: X.global || !X.region ? "" : REGION_DB[X.region], religions: X.religions.map(r => RELIGION_DB[r]).filter(Boolean),
+    ageMin: X.ageMin ?? 18, ageMax: (X.ageMax ?? 60) >= 60 ? 99 : X.ageMax };
+}
+// Payments are not connected in this version yet (owner's rule): never pretend a payment went through.
+function livePayNotReady() {
+  dialog(`<div style="color:var(--primary)">${svg(P.medal, 36)}</div>`, "Tebesa Plus",
+    "Payments in this new version are not connected yet, so nothing was charged or sent. Please pay in the current Tebesa app, or message @tebesaadmin on Telegram.",
+    [[t("done"), () => {}]]);
 }
 function liveFiltersChanged() { if (!LIVE) return; LIVE.deck = []; LIVE.hist = []; LIVE.deckLoaded = false; LIVE.limit = ""; }
 async function liveLoadDeck() {
