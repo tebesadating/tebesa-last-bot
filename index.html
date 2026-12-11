@@ -1005,6 +1005,7 @@ function renderPage(c, page) {
         <div class="sblock"><div style="display:flex"><span class="t" style="flex:1">${esc(t("age_range"))}</span><span class="h" id="ageLbl" style="font-size:14px">${X.ageMin ?? 18} – ${(X.ageMax ?? 60) >= 60 ? "60+" : X.ageMax}</span></div>
           <input type="range" id="ageMin" min="18" max="60" value="${X.ageMin ?? 18}" style="width:100%;accent-color:#5B4CF0;margin-top:10px">
           <input type="range" id="ageMax" min="18" max="60" value="${X.ageMax ?? 60}" style="width:100%;accent-color:#5B4CF0"></div>
+        ${LIVE ? distanceBlock(X) : ""}
         <div class="sblock"><div class="t">${esc(t("show_me"))}</div><div class="chips">${["show_women","show_men","show_everyone"].map(k =>
           `<button class="chip ${X.showMe === k ? "sel" : ""}" data-show="${k}">${esc(t(k))}</button>`).join("")}</div></div>
         <div class="sblock"><div class="t">${esc(t("cp_religion"))}</div><div class="h">${esc(t("religion_filter_hint"))}</div><div class="chips">${RELIGIONS.map(([code, key]) =>
@@ -1174,6 +1175,15 @@ function renderPage(c, page) {
       c.querySelector("#ageLbl").textContent = `${X.ageMin ?? 18} – ${(X.ageMax ?? 60) >= 60 ? "60+" : X.ageMax}`; });
     el.addEventListener("change", () => { liveFiltersChanged(); save(); }); };
   ageIn("#ageMin", "ageMin"); ageIn("#ageMax", "ageMax");
+  // Distance (live only): location switch + lowest / highest distance.
+  on("#locRow", () => liveLocationToggle(!X.locOn));
+  const kmIn = (id, key) => { const el = c.querySelector(id); if (!el) return;
+    el.addEventListener("input", e => { X[key] = +e.target.value;
+      if ((X.minKm ?? 0) > (X.maxKm ?? 160)) { if (key === "minKm") X.maxKm = X.minKm; else X.minKm = X.maxKm;
+        c.querySelector("#kmMin").value = X.minKm; c.querySelector("#kmMax").value = X.maxKm; }
+      c.querySelector("#kmLbl").textContent = kmLabel(X); });
+    el.addEventListener("change", () => { liveFiltersChanged(); save(); }); };
+  kmIn("#kmMin", "minKm"); kmIn("#kmMax", "maxKm");
   on("#ghostSw", () => { if (!X.ghost && !X.premium) dialog(`<div style="color:var(--primary)">${svg(P.medal, 36)}</div>`, t("ghost_plus_title"), t("ghost_plus_body"),
       [[t("maybe_later"), () => {}, "m"], [t("get_plus"), () => push("plus")]]); else if (LIVE) liveGhost(!X.ghost); else { X.ghost = !X.ghost; again(); } });
   on("#rcpt", () => { X.receipts = !X.receipts; again(); });
@@ -1599,7 +1609,7 @@ async function liveLoadDeck() {
   try {
     const out = await appApi({ action: "discover", filters: liveFilters() });
     const have = new Set(LIVE.deck.map(pid));
-    (out.profiles || []).forEach(pr => { if (!have.has(pr.id)) LIVE.deck.push(toPerson(pr)); });
+    (out.profiles || []).forEach(pr => { if (!have.has(pr.id)) { const p = toPerson(pr); if (kmOk(p)) LIVE.deck.push(p); } });
     LIVE.limit = out.limitReached ? "You've used today's free swipes. More at " + new Date(out.resetAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) + "." : "";
   } catch (e) { toast(errText(e)); }
   LIVE.busy.deck = false; LIVE.deckLoaded = true;
@@ -1699,6 +1709,50 @@ async function liveLoadBlocked() {
 }
 function liveUnblock(id) { chatApi({ action: "unblock", target: id }).then(() => { liveFiltersChanged(); liveRefresh(); }, e => toast(errText(e))); }
 
+/* ---- distance (location) ----
+   The phone's position is sent to the new "tebesa-location" function, which keeps only a rounded position
+   (about 1 km). Discover then returns "N km away" and the filter below keeps people inside the chosen range.
+   People who have not shared a location are still shown, with their city. */
+const kmLabel = X => `${X.minKm ?? 0} – ${(X.maxKm ?? 160) >= 160 ? "160+" : X.maxKm} km`;
+function kmOk(p) {
+  const X = S.set; if (!X.locOn || typeof p[2] !== "number") return true;
+  return p[2] >= (X.minKm ?? 0) && ((X.maxKm ?? 160) >= 160 || p[2] <= X.maxKm);
+}
+function distanceBlock(X) {
+  return `<div class="sblock"><div class="tgrow" id="locRow" style="padding:0;border:0"><span style="flex:1"><b>Use my location</b>
+      <span class="h" style="display:block;margin-top:2px">Shows how far people are and lets you choose a distance. Only a rough area (about 1 km) is saved, never your exact spot.</span></span>${sw(!!X.locOn)}</div>
+    ${X.locOn ? `<div style="display:flex;margin-top:14px"><span class="t" style="flex:1">Distance</span><span class="h" id="kmLbl" style="font-size:14px">${kmLabel(X)}</span></div>
+      <input type="range" id="kmMin" min="0" max="160" value="${X.minKm ?? 0}" style="width:100%;accent-color:#5B4CF0;margin-top:10px">
+      <input type="range" id="kmMax" min="1" max="160" value="${X.maxKm ?? 160}" style="width:100%;accent-color:#5B4CF0">
+      <div class="h">People who haven't shared their location are still shown, with their city.</div>` : ""}
+    ${LIVE.locMsg ? `<div class="err" style="margin-top:8px">${esc(LIVE.locMsg)}</div>` : ""}</div>`;
+}
+// Telegram's own location access (Bot API 8.0+), otherwise the browser's. Resolves {lat, lng} or null.
+function getGps() {
+  return new Promise(res => {
+    const browser = () => navigator.geolocation
+      ? navigator.geolocation.getCurrentPosition(p => res({ lat: p.coords.latitude, lng: p.coords.longitude }), () => res(null), { enableHighAccuracy: false, timeout: 15000, maximumAge: 600000 })
+      : res(null);
+    const LM = TG && TG.LocationManager;
+    if (LM && TG.isVersionAtLeast && TG.isVersionAtLeast("8.0")) {
+      const go = () => LM.isLocationAvailable ? LM.getLocation(d => res(d ? { lat: d.latitude, lng: d.longitude } : null)) : browser();
+      if (LM.isInited) go(); else LM.init(go);
+    } else browser();
+  });
+}
+async function liveSendLocation() {
+  const g = await getGps();
+  if (!g) { LIVE.locMsg = "Location is off or not allowed. Allow location for Telegram in your phone settings, then try again."; return false; }
+  try { await api("tebesa-location", { action: "set", lat: g.lat, lng: g.lng }); LIVE.locMsg = ""; S.set.locAt = Date.now(); save(); return true; }
+  catch (e) { LIVE.locMsg = e.message === "http_404" ? "Distance is not switched on on the server yet." : errText(e); return false; }
+}
+async function liveLocationToggle(on) {
+  const X = S.set;
+  if (on) { X.locOn = true; LIVE.locMsg = ""; render(); if (!(await liveSendLocation())) X.locOn = false; }
+  else { X.locOn = false; X.locAt = 0; LIVE.locMsg = ""; api("tebesa-location", { action: "clear" }).catch(() => {}); }
+  liveFiltersChanged(); save(); render();
+}
+
 /* ---- privacy, email, delete ---- */
 async function liveGhost(on) {
   try { const out = await appApi({ action: "ghost_mode", on }); S.set.ghost = !!out.ghost_mode; render(); }
@@ -1761,6 +1815,8 @@ async function liveStart() {
   }
   render();
   if (LIVE.hasProfile) liveRefresh();
+  // Location on: refresh the saved (rough) position at most every 6 hours.
+  if (LIVE.hasProfile && S.set.locOn && Date.now() - (S.set.locAt || 0) > 6 * 3600_000) liveSendLocation().then(ok => { if (ok) { liveFiltersChanged(); softRender(); } });
   LIVE.timer = setInterval(() => { if (!document.hidden && S.finished) liveRefresh(); }, 20000);
 }
 
