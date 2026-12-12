@@ -1279,7 +1279,7 @@ function renderPage(c, page) {
           <p>${esc(t("pay_card_step1_body"))}</p>
           <button class="btn" id="payCardOpen">${esc(t("pay_card_btn", USD[planId]))}</button>
           <div class="hint" style="margin-top:10px">${esc(t("pay_card_secure"))}</div></div>
-        ${LIVE ? upload : `<div class="step"><div class="sh"><span class="num">2</span><b>${esc(t("pay_card_step2"))}</b>${svg(ICONS2.ok)}</div>
+        ${LIVE && X.polarAuto === false ? upload : `<div class="step"><div class="sh"><span class="num">2</span><b>${esc(t("pay_card_step2"))}</b>${svg(ICONS2.ok)}</div>
           <p style="margin-bottom:0">${esc(t("pay_card_step2_body"))}</p></div>`}
         <div class="tipbox">${svg("M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z", 20)}<span>${esc(t("pay_card_help", "@tebesaadmin"))}</span></div>`;
       const stars = `<div class="step"><div class="sh"><span class="num">1</span><b>${esc(t("pay_method_stars"))}</b>${svg(P.medal)}</div>
@@ -1287,7 +1287,7 @@ function renderPage(c, page) {
       h = `<div style="padding:0 16px">${summary}${tabs}${isStars ? stars : isCard ? card : tele}</div>
         <div class="pfoot" style="position:sticky;bottom:0;background:var(--bg)">${isStars
           ? `<button class="btn" id="payStars" ${X.payBusy ? "disabled" : ""}>${esc(t("pay_stars_btn", planStars(planId)))}</button><div class="hint">${esc(t("pay_stars_note"))}</div>`
-          : isCard && LIVE ? `<button class="btn" id="paySubmit" ${X.receipt && !X.payBusy ? "" : "disabled"}>${esc(t("pay_submit"))}</button><div class="hint">${esc(t("pay_note"))}</div>`
+          : isCard && LIVE && X.polarAuto === false ? `<button class="btn" id="paySubmit" ${X.receipt && !X.payBusy ? "" : "disabled"}>${esc(t("pay_submit"))}</button><div class="hint">${esc(t("pay_note"))}</div>`
           : isCard
           ? `<button class="btn" id="payCardDone" ${X.cardOpened ? "" : "disabled"}>${esc(t("pay_card_confirm"))}</button><div class="hint">${esc(t(X.cardOpened ? "pay_card_note" : "pay_card_note_first"))}</div>`
           : `<button class="btn" id="paySubmit" ${X.receipt && !X.payBusy ? "" : "disabled"}>${esc(t("pay_submit"))}</button><div class="hint">${esc(t("pay_note"))}</div>`}</div>`;
@@ -1387,11 +1387,16 @@ function renderPage(c, page) {
   on("#onl", () => { X.online = !X.online; again(); });
   on("#plusClose", pop);
   c.querySelectorAll("[data-plan]").forEach(b => b.addEventListener("click", () => { X.plan = b.dataset.plan; again(); }));
-  on("#plusBuy", () => { X.receipt = null; X.cardOpened = false; if (LIVE && X.method === "stars" && !liveStarsOk()) X.method = "telebirr"; push("pay"); });
-  c.querySelectorAll("[data-method]").forEach(b => b.addEventListener("click", () => { X.method = b.dataset.method; again(); }));
-  on("#payCardOpen", () => { X.cardOpened = true; openOutside(POLAR[X.plan || "week"]); again(); });
+  on("#plusBuy", () => { X.receipt = null; X.cardOpened = false; X.polarAuto = undefined; if (LIVE && X.method === "stars" && !liveStarsOk()) X.method = "telebirr"; livePolarPrefetch(); push("pay"); });
+  c.querySelectorAll("[data-method]").forEach(b => b.addEventListener("click", () => { X.method = b.dataset.method; if (X.method === "card") livePolarPrefetch(); again(); }));
+  on("#payCardOpen", () => {
+    X.cardOpened = true;
+    if (LIVE) { const pl = X.plan || "week", ready = X.polar && X.polar.plan === pl && X.polar.url;
+      X.polarAuto = ready ? true : false; openOutside(ready ? X.polar.url : POLAR[pl]); }
+    else openOutside(POLAR[X.plan || "week"]);
+    again(); });
   on("#payCardDone", () => {
-    if (LIVE) return;
+    if (LIVE) { livePolarPaid(); return; }
     X.pending = true; X.pendingCard = true; again();
     setTimeout(() => { if (X.pending) { X.pending = false; X.premium = true; if (S.pages.at(-1) === "pay") render(); } }, 8000);
   });
@@ -1805,8 +1810,8 @@ function liveFilters() {
 }
 /* ---- Payments (same server actions as tebesa-web) ----
    Telebirr: the person sends money, uploads the receipt ("receipt"), an admin approves it in the admin panel.
-   Card (Polar, USD): paid on Polar's page; the receipt screenshot goes through the same review (Polar is not
-   linked to the server yet, so nothing can be confirmed automatically).
+   Card (Polar, USD): personal checkout link from tebesa-polar; Polar's webhook turns Plus on by itself.
+   If tebesa-polar can't be reached, the receipt screenshot goes through the same review instead.
    Telegram Stars (only inside Telegram): "stars_invoice" + Telegram's invoice; tebesa-pay turns Plus on by itself. */
 const PLAN_DB = { day: "daily", week: "weekly", month: "monthly" };
 const PLAN_DEFAULT = { day: [100, 150], week: [500, 450], month: [1500, 1150] };
@@ -1847,12 +1852,28 @@ async function liveStarsPay() {
     });
   } catch (e) { X.payBusy = false; toast(errText(e)); render(); }
 }
-async function liveWaitForPlus() {
-  for (let i = 0; i < 12 && !S.set.premium; i++) {
+async function liveWaitForPlus(tries = 12, gap = 1500) {
+  for (let i = 0; i < tries && !S.set.premium; i++) {
     try { const st = await appApi({ action: "status" }); LIVE.status = st; S.set.premium = !!st.gold; } catch (e) {}
-    if (!S.set.premium) await new Promise(r => setTimeout(r, 1500));
+    if (!S.set.premium) await new Promise(r => setTimeout(r, gap));
   }
-  if (S.set.premium) S.set.pending = false;
+  if (S.set.premium) { S.set.pending = false; S.set.pendingCard = false; }
+  if (S.pages.at(-1) === "pay") render();
+}
+/* Card (Polar): tebesa-polar gives a personal checkout link (it carries this account's reference), and Polar's
+   webhook turns Plus on by itself. If tebesa-polar can't be reached, the card flow falls back to a receipt upload. */
+async function livePolarPrefetch() {
+  if (!LIVE) return;
+  const X = S.set, plan = X.plan || "week";
+  if (X.polar && X.polar.plan === plan && X.polar.url) return;
+  X.polar = { plan, url: "" };
+  try { const out = await api("tebesa-polar", { action: "checkout", plan }, 15000); if (out && out.url && X.polar.plan === plan) X.polar.url = out.url; }
+  catch (e) { if (X.polar.plan === plan) X.polar = null; }
+}
+async function livePolarPaid() {
+  const X = S.set; if (!X.cardOpened) return;
+  X.pending = true; X.pendingCard = true; render();
+  await liveWaitForPlus(40, 3000);   // about two minutes; after that the normal refresh keeps checking
 }
 function liveFiltersChanged() { if (!LIVE) return; LIVE.deck = []; LIVE.hist = []; LIVE.deckLoaded = false; LIVE.limit = ""; }
 async function liveLoadDeck() {
