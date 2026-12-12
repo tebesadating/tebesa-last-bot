@@ -1122,6 +1122,8 @@ function renderMe(c) {
 const sw = on => `<span class="sw ${on ? "on" : ""}"></span>`;
 // Card payments (Polar): dollar prices and the checkout links (same as PaymentConfig in the app)
 const USD = { day:"$3", week:"$10", month:"$24.80" };
+// Card payments (Polar) are off: Polar doesn't accept dating apps (account review 2026-12-12). true = show them again.
+const CARD_PAYMENTS = false;
 const POLAR = { day:"https://buy.polar.sh/polar_cl_uQ1O6soxsafjzgIDhz1EquPj7JTMPgORRC2RA16EYBQ",
   week:"https://buy.polar.sh/polar_cl_aJMe3qOS2kMoC4sk1PWqpO2JXnuTYN3xcG7ya2gDWGq",
   month:"https://buy.polar.sh/polar_cl_OJbCPA7jwwQAHmV6lhZ4rl5nzp97XitbgQqTq0CKLWF" };
@@ -1242,7 +1244,7 @@ function renderPage(c, page) {
     h = `<div class="heroc" style="padding-top:180px"><div class="big" style="background:#14B8A61F;color:#14B8A6">${svg(ICONS2.ok, 52)}</div>
       <h1>${esc(t("deleted_title"))}</h1><p>${esc(t("deleted_body"))}</p></div>`;
   } else if (page === "pay") {
-    const planId = X.plan || "week", isCard = X.method === "card", isStars = X.method === "stars" && liveStarsOk(), PRICE = planBirr(planId), PERIOD = t("plan_" + planId),
+    const planId = X.plan || "week", isCard = CARD_PAYMENTS && X.method === "card", isStars = X.method === "stars" && liveStarsOk(), PRICE = planBirr(planId), PERIOD = t("plan_" + planId),
       price = isStars ? t("pay_stars_amount", planStars(planId)) : isCard ? USD[planId] : t("birr_amount", PRICE),
       renewKey = isStars || !isCard ? "pay_tele_once" : planId === "week" ? "pay_card_renews_week" : planId === "month" ? "pay_card_renews_month" : "pay_card_once";
     if (X.pending || X.premium) {
@@ -1259,7 +1261,7 @@ function renderPage(c, page) {
           <div style="flex:1"><b>${esc(t("checkout_item", PERIOD))}</b><span>${esc(t(renewKey))}</span></div>
           <b style="font-size:20px">${esc(price)}${isCard && planId !== "day" ? " / " + esc(t("unit_" + planId)) : ""}</b></div>`;
       const tabs = `<div class="mtabs"><button class="${!isCard ? "on" : ""}" data-method="telebirr">${svg(phoneD, 18)}${esc(t("pay_method_telebirr"))}</button>
-          <button class="${isCard ? "on" : ""}" data-method="card">${svg(cardD, 18)}${esc(t("pay_method_card"))}</button>${liveStarsOk()
+          ${CARD_PAYMENTS ? `<button class="${isCard ? "on" : ""}" data-method="card">${svg(cardD, 18)}${esc(t("pay_method_card"))}</button>` : ""}${liveStarsOk()
           ? `<button class="${isStars ? "on" : ""}" data-method="stars">${svg(P.medal, 18)}${esc(t("pay_method_stars"))}</button>` : ""}</div>`;
       const tele1 = `<div class="step"><div class="sh"><span class="num">1</span><b>${esc(t("pay_step1"))}</b>${svg(phoneD)}</div>
           <p>${esc(t("pay_step1_body"))}</p>
@@ -1309,11 +1311,11 @@ function renderPage(c, page) {
       ${!X.premium && X.pending ? `<div style="margin:24px;padding:16px;border-radius:16px;background:rgba(255,255,255,.15);color:#fff">
         <b style="font-size:14px">${esc(t("receipt_sent_title"))}</b><div style="font-size:12px;opacity:.8">${esc(t("pay_pending"))}</div></div>` : ""}
       ${X.premium || X.pending ? "" : `<div style="display:flex;gap:10px;padding:24px">${PLANS.map(([id, unit, price, badge, usd]) => `<div class="plan ${X.plan === id ? "on" : ""}" data-plan="${id}">
-        <div class="bd">${badge ? esc(t(badge)) : "&nbsp;"}</div><div class="n">1</div><div class="u">${esc(t(unit))}</div><div class="p">${esc(t("birr_amount", price))}</div><div class="p2">${esc(usd)}</div></div>`).join("")}</div>`}
+        <div class="bd">${badge ? esc(t(badge)) : "&nbsp;"}</div><div class="n">1</div><div class="u">${esc(t(unit))}</div><div class="p">${esc(t("birr_amount", price))}</div>${CARD_PAYMENTS ? `<div class="p2">${esc(usd)}</div>` : ""}</div>`).join("")}</div>`}
       <div style="flex:1"></div>
       <div style="padding:24px">${X.premium ? (LIVE ? "" : `<button class="btn-white" id="plusOff">Turn Plus off</button>`) : X.pending ? ""
-        : `<button class="btn-white" id="plusBuy">${esc(t("continue_price", t("birr_amount", sel[2]) + " · " + sel[4]))}</button>
-        <div style="text-align:center;color:rgba(255,255,255,.7);font-size:12px;margin-top:10px">${esc(t("recurring"))}</div>`}</div></div>`;
+        : `<button class="btn-white" id="plusBuy">${esc(t("continue_price", t("birr_amount", sel[2]) + (CARD_PAYMENTS ? " · " + sel[4] : "")))}</button>
+        <div style="text-align:center;color:rgba(255,255,255,.7);font-size:12px;margin-top:10px">${esc(t(CARD_PAYMENTS ? "recurring" : "pay_tele_once"))}</div>`}</div></div>`;
   }
   // page footer buttons
   let foot = "";
