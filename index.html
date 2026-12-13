@@ -367,6 +367,8 @@
   .placeholder { text-align:center; padding:160px 32px 0; color:var(--muted); }
   .placeholder h1 { color:var(--ink); }
 
+  .vmark { display:inline-grid; place-items:center; width:18px; height:18px; margin-inline-start:6px; border-radius:50%; background:#1D9BF0; color:#fff; vertical-align:middle; }
+  .vmark svg { fill:currentColor; }
   .adminbtn { display:flex; align-items:center; gap:14px; width:calc(100% - 32px); margin:14px 16px 0; padding:16px; border:2px solid #1D1547; border-radius:20px;
     background:#fff; color:#1D1547; font:inherit; text-align:start; cursor:pointer; }
   .adminbtn span { display:flex; flex-direction:column; } .adminbtn b { font-size:16px; } .adminbtn small { color:var(--muted); font-size:13px; }
@@ -862,7 +864,7 @@ function renderHome(c) {
     <div class="sec"><h4>${esc(t("home_top_picks"))}</h4><a data-go="discover">${esc(t("see_all"))}</a></div>
     <div class="secsub">${esc(t("home_top_picks_sub"))}</div>
     <div class="rail">${HP.slice(0, 8).map(p => `<div class="pick" data-person="${esc(pid(p))}">${art(p[3], 0)}<div class="sh"></div>
-      ${p[4] ? `<div class="lk">${svg(P.heart, 14)}</div>` : ""}<div class="nm"><b>${esc([p[0], p[1]].filter(Boolean).join(", "))}</b><span>${esc(placeOf(p))}</span></div></div>`).join("")}</div>
+      ${p[4] ? `<div class="lk">${svg(P.heart, 14)}</div>` : ""}<div class="nm"><b>${esc([p[0], p[1]].filter(Boolean).join(", "))}${vmark(p)}</b><span>${esc(placeOf(p))}</span></div></div>`).join("")}</div>
     <div class="rowcard" data-go="chats"><div class="i" style="background:color-mix(in srgb, var(--primary) 12%, transparent);color:var(--primary)">${svg(P.chat)}</div>
       <div class="tx"><b>${esc(UNREAD ? t("home_messages_some", UNREAD) : t("home_messages_none"))}</b><span>${esc(t("home_messages_body"))}</span></div>
       ${UNREAD ? `<span class="badge-n">${UNREAD}</span>` : `<span style="color:var(--muted)">${svg(P.chev)}</span>`}</div>
@@ -933,7 +935,7 @@ function renderPerson(c, top) {
   top.innerHTML = `<button class="iconbtn" id="pback">${svg("M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z")}</button>`;
   top.querySelector("#pback").addEventListener("click", pop);
   c.innerHTML = `<div class="card" style="margin:0 16px">${art(p[3], 0)}
-      <div class="info"><span class="nm">${esc(p[0])}</span><span class="ag">${esc(p[1] || "")}</span><div class="pl">${esc(placeOf(p))}</div></div></div>
+      <div class="info"><span class="nm">${esc(p[0])}${vmark(p)}</span><span class="ag">${esc(p[1] || "")}</span><div class="pl">${esc(placeOf(p))}</div></div></div>
     ${p[6] && p[6].bio ? `<div class="block" style="margin:14px 16px 0"><div class="label">${esc(t("preview_about"))}</div><p>${esc(p[6].bio)}</p></div>` : ""}
     <div class="hint" style="margin:14px 24px">${isMatched(pid(p)) ? "" : esc(t("not_matched_title", p[0]))}</div>
     <div style="display:flex;justify-content:space-evenly;align-items:center;padding:10px 0 24px">
@@ -1054,7 +1056,7 @@ function renderDiscover(c) {
   c.innerHTML = `<div style="display:flex;flex-direction:column;height:100%;padding:8px 10px 0">
     <div class="dcard" data-person="${esc(pid(p))}">${art(p[3], 0)}<div class="bars">${LIVE ? (p[6].photos.length > 1 ? p[6].photos.map((_, i) => `<span class="${i ? "" : "on"}"></span>`).join("") : "") : `<span class="on"></span><span></span><span></span>`}</div>
       <div class="mpill"><i>${svg(P.heart, 11)}</i>${esc(t("match_percent", matchPct(p)))}</div>
-      <div class="info"><span class="nm">${esc(p[0])}</span><span class="ag">${esc(p[1] || "")}</span><div class="pl">${esc(placeOf(p))}</div></div></div>
+      <div class="info"><span class="nm">${esc(p[0])}${vmark(p)}</span><span class="ag">${esc(p[1] || "")}</span><div class="pl">${esc(placeOf(p))}</div></div></div>
     <div style="display:flex;justify-content:space-evenly;align-items:center;padding:14px 0">
       ${act(["rew", 46, "#F5A524", !D.history.length, rewindD, 20])}${act(["pass", 62, "var(--muted)", false, "M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z", 28])}
       ${act(["like", 62, "#14B8A6", false, P.heart, 28])}${act(["msg", 50, "var(--primary)", false, P.chat, 22])}</div></div>`;
@@ -1658,8 +1660,24 @@ function toPerson(pr, likes = 0) {
   const old = LIVE.people[pr.id];
   if (old && !pr.photos && old[6]) { p[6] = old[6]; if (!p[1]) p[1] = old[1]; if (!p[2]) p[2] = old[2]; }
   LIVE.people[pr.id] = p;
+  queueVerified(pr.id);
   return p;
 }
+// Verified badge (set by an admin). Asked from tebesa-mod in small batches; never blocks the screens.
+const VERIFIED = new Set(), V_ASKED = new Set();
+let vQueue = [], vTimer = null;
+function queueVerified(id) {
+  if (!id || V_ASKED.has(id)) return;
+  V_ASKED.add(id); vQueue.push(id);
+  clearTimeout(vTimer);
+  vTimer = setTimeout(async () => {
+    const ids = vQueue.splice(0, 200);
+    try { const out = await api("tebesa-mod", { action: "verified", ids }); const before = VERIFIED.size;
+      (out.ids || []).forEach(x => VERIFIED.add(x)); if (VERIFIED.size > before) softRender(); }
+    catch (e) { ids.forEach(x => V_ASKED.delete(x)); }
+  }, 400);
+}
+const vmark = p => LIVE && p && VERIFIED.has(p[5]) ? `<span class="vmark" title="Verified">${svg("M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z", 12)}</span>` : "";
 
 // Only redraw by itself when the person is not typing in a form.
 function softRender() {
@@ -1804,7 +1822,7 @@ function renderLikes(c) {
       <div class="tx"><b>${esc(t("notif_likes_title", L.count || 0))}</b><span>${esc(L.locked ? t("notif_likes_body") : t("perk_likes"))}</span></div>
       ${L.locked ? `<span class="up">${esc(t("home_upgrade"))}</span>` : ""}</div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">${list.map(p => `<div class="pick" style="width:auto;height:220px" data-person="${esc(pid(p))}">${art(p[3], 0)}<div class="sh"></div>
-      <div class="nm"><b>${esc([p[0], p[1]].filter(Boolean).join(", "))}</b><span>${esc(placeOf(p))}</span></div></div>`).join("")}</div>
+      <div class="nm"><b>${esc([p[0], p[1]].filter(Boolean).join(", "))}${vmark(p)}</b><span>${esc(placeOf(p))}</span></div></div>`).join("")}</div>
     ${!L.locked && !list.length ? `<div class="hint" style="padding:30px 0">${esc(t("home_no_activity"))}</div>` : ""}</div>`;
   c.querySelectorAll("[data-person]").forEach(el => el.addEventListener("click", () => { S.personId = el.dataset.person; push("person"); }));
   wirePages(c);
