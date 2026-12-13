@@ -367,6 +367,9 @@
   .placeholder { text-align:center; padding:160px 32px 0; color:var(--muted); }
   .placeholder h1 { color:var(--ink); }
 
+  .adminbtn { display:flex; align-items:center; gap:14px; width:calc(100% - 32px); margin:14px 16px 0; padding:16px; border:2px solid #1D1547; border-radius:20px;
+    background:#fff; color:#1D1547; font:inherit; text-align:start; cursor:pointer; }
+  .adminbtn span { display:flex; flex-direction:column; } .adminbtn b { font-size:16px; } .adminbtn small { color:var(--muted); font-size:13px; }
   /* ---- Telegram: the app fills the whole screen ---- */
   html, body { height:100%; overflow:hidden; overscroll-behavior:none; }
   body { display:block; padding:0; background:#FAF8FF; }
@@ -1113,11 +1116,15 @@ function renderMe(c) {
         <button data-page="privacy"><span class="b">${svg(ICONS2.shield)}</span>${esc(t("safety"))}</button>
       </div></div>
     <div class="pluscard" data-page="plus"><h3>Tebesa Plus${S.set.premium ? " ✓" : ""}</h3><p>${esc(t("plus_card_body"))}</p><span>${esc(t("get_plus"))}</span></div>
+    ${LIVE && LIVE.status && LIVE.status.is_admin ? `<button id="adminBtn" class="adminbtn">${svg(ICONS2.shield)}<span><b>Admin panel</b><small>Receipts, users and Plus</small></span></button>` : ""}
     <div style="height:24px"></div>`;
   wirePages(c);
+  // Admins only (the server says who is an admin). Opens the admin panel in the same Telegram window, already signed in.
+  c.querySelector("#adminBtn")?.addEventListener("click", () => { location.href = ADMIN_APP; });
   requestAnimationFrame(paintCanvases);
 }
 
+const ADMIN_APP = "https://tebesadating.github.io/tebesa-last-web/admin-panel/";
 /* ---- Settings and its pages (OtherScreens.kt SettingsScreen, SettingsPages.kt) ---- */
 const sw = on => `<span class="sw ${on ? "on" : ""}"></span>`;
 // Card payments (Polar): dollar prices and the checkout links (same as PaymentConfig in the app)
