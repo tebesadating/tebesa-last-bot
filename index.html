@@ -1158,7 +1158,12 @@ function renderMe(c) {
     <div style="height:24px"></div>`;
   wirePages(c);
   // Admins only (the server says who is an admin). Opens the admin panel in the same Telegram window, already signed in.
-  c.querySelector("#adminBtn")?.addEventListener("click", () => { location.href = ADMIN_APP; });
+  // Telegram's sign-in is passed along in the address (#tgWebAppData, never sent to a server), so the admin panel
+  // never asks to sign in and Telegram's back button works there.
+  c.querySelector("#adminBtn")?.addEventListener("click", () => {
+    const tg = window.Telegram && Telegram.WebApp;
+    location.href = ADMIN_APP + (tg && tg.initData ? "#tgWebAppData=" + encodeURIComponent(tg.initData) + "&tgWebAppVersion=" + encodeURIComponent(tg.version || "7.0") + "&tgWebAppPlatform=" + encodeURIComponent(tg.platform || "unknown") : "");
+  });
   requestAnimationFrame(paintCanvases);
 }
 
