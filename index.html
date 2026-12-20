@@ -1247,7 +1247,8 @@ function renderMe(c) {
   // never asks to sign in and Telegram's back button works there.
   c.querySelector("#adminBtn")?.addEventListener("click", () => {
     const tg = window.Telegram && Telegram.WebApp;
-    location.href = ADMIN_APP + (tg && tg.initData ? "#tgWebAppData=" + encodeURIComponent(tg.initData) + "&tgWebAppVersion=" + encodeURIComponent(tg.version || "7.0") + "&tgWebAppPlatform=" + encodeURIComponent(tg.platform || "unknown") : "");
+    // "?v=" + time: always load the newest admin page (phones otherwise keep a copy for up to 10 minutes).
+    location.href = ADMIN_APP + "?v=" + Date.now() + (tg && tg.initData ? "#tgWebAppData=" + encodeURIComponent(tg.initData) + "&tgWebAppVersion=" + encodeURIComponent(tg.version || "7.0") + "&tgWebAppPlatform=" + encodeURIComponent(tg.platform || "unknown") : "");
   });
   requestAnimationFrame(paintCanvases);
 }
