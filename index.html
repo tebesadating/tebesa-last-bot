@@ -171,11 +171,11 @@
   .hero .a1, .hero .a2 { position:absolute; border:3px solid #fff; border-radius:50%; overflow:hidden; }
   .hero .a1 { width:72px; height:72px; inset-inline-end:26px; top:30px; }
   .hero .a2 { width:64px; height:64px; inset-inline-end:76px; top:84px; }
-  .stats { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; padding:0 20px; }
-  .stat { background:var(--chip); border-radius:18px; padding:14px; cursor:pointer; border:0; text-align:start; font:inherit; color:var(--ink); }
+  .stats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; padding:0 20px; }
+  .stat { min-width:0; background:var(--chip); border-radius:18px; padding:14px 12px; cursor:pointer; border:0; text-align:start; font:inherit; color:var(--ink); }
   .stat .i { width:32px; height:32px; border-radius:50%; display:grid; place-items:center; }
   .stat .v { font-size:22px; font-weight:700; margin-top:10px; line-height:28px; }
-  .stat .l { font-size:12px; font-weight:600; color:var(--muted); letter-spacing:.3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .stat .l { font-size:12px; line-height:15px; font-weight:600; color:var(--muted); letter-spacing:.3px; overflow-wrap:anywhere; hyphens:auto; }
   .sec { display:flex; align-items:center; padding:26px 8px 0 20px; }
   .sec h4 { flex:1; margin:0; font-size:20px; line-height:26px; font-weight:700; }
   .sec a { color:var(--primary); font-size:14px; font-weight:600; padding:6px 12px; border-radius:12px; cursor:pointer; }
