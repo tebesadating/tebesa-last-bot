@@ -187,9 +187,8 @@
   /* Likes tab (free): who liked you, blurred, in a row you swipe sideways */
   .lkhead { display:flex; align-items:flex-end; justify-content:space-between; gap:8px; margin:2px 0 10px; }
   .lkhead b { font-size:18px; } .lkhead span { font-size:12px; color:var(--muted); white-space:nowrap; }
-  .lkrow { display:flex; gap:10px; overflow-x:auto; scroll-snap-type:x mandatory; scroll-padding-inline:16px; padding:2px 16px 12px; margin:0 -16px; scrollbar-width:none; -webkit-overflow-scrolling:touch; }
-  .lkrow::-webkit-scrollbar { display:none; }
-  .lkc { flex:none; width:142px; height:196px; border-radius:18px; overflow:hidden; position:relative; scroll-snap-align:start; cursor:pointer;
+  .lkrow { display:grid; grid-template-columns:1fr 1fr; gap:10px; padding:0 0 12px; }
+  .lkc { aspect-ratio:.72; border-radius:18px; overflow:hidden; position:relative; scroll-snap-align:start; cursor:pointer;
     background:linear-gradient(160deg,#C9C2FF,#F5B8D2); box-shadow:0 6px 18px rgba(28,21,87,.14); }
   .lkc i { position:absolute; inset:-18px; background-size:cover; background-position:center; filter:blur(14px) saturate(1.15); transform:scale(1.1); }
   .lkc::after { content:""; position:absolute; inset:0; background:linear-gradient(180deg,rgba(255,255,255,0) 40%,rgba(28,21,87,.55)); }
@@ -200,6 +199,7 @@
   .lkc.more::after { display:none; }
   .lkcta { display:flex; align-items:center; justify-content:center; gap:8px; width:100%; margin:6px 0 18px; padding:14px; border:0; border-radius:16px;
     background:linear-gradient(90deg,#F5A524,#FFD66B); color:#1C1557; font-weight:700; font-size:15px; cursor:pointer; }
+  .lkcta.stick { position:sticky; bottom:12px; z-index:3; margin:0; box-shadow:0 8px 24px rgba(245,165,36,.35); }
   .pick canvas { width:100%; height:100%; display:block; }
   .pick .sh { position:absolute; inset:0; background:linear-gradient(transparent 50%, rgba(0,0,0,.7)); }
   .pick .nm { position:absolute; left:10px; right:10px; bottom:10px; color:#fff; }
@@ -991,11 +991,10 @@ function renderChats(c) {
       <div class="tx"><b style="font-size:16px">${esc(p[0])}</b><span style="font-size:14px">${esc(last[1])}</span></div>${LIVE && LIVE.threads[n] && LIVE.threads[n].unread ? `<span class="badge-n">${LIVE.threads[n].unread}</span>` : ""}</div>`; };
   c.innerHTML = `<div style="padding:8px 16px"><div class="search" style="position:relative;margin:0">${icon.search.replace('<svg', '<svg style="position:absolute;top:16px;inset-inline-start:14px;color:var(--muted)"')}
       <input class="field" style="border-radius:26px;padding-inline-start:46px" placeholder="${esc(t("search_matches", C.matches.length))}"></div></div>
-    <div style="font-size:16px;font-weight:600;padding:8px 16px 10px">${esc(t("new_matches"))}</div>
-    <div class="rail" style="padding-top:0"><div style="flex:none;width:76px;text-align:center" data-go="likes"><div style="height:100px;border-radius:14px;display:grid;place-items:center;color:#fff;background:linear-gradient(135deg,#2B1F7A,#5B4CF0,#7C6CFF)">
-      <div>${svg(P.heart)}<div style="font-weight:700">${LIKES}</div></div></div><div style="font-size:12px;font-weight:600;margin-top:6px">${esc(t("tab_likes"))}</div></div>
+    ${fresh.length ? `<div style="font-size:16px;font-weight:600;padding:8px 16px 10px">${esc(t("new_matches"))}</div>
+    <div class="rail" style="padding-top:0">
       ${fresh.map(n => `<div style="flex:none;width:76px;text-align:center;cursor:pointer" data-chat="${esc(n)}"><div class="pick" style="width:76px;height:100px;border-radius:14px">${art(person(n)[3], 0)}</div>
-        <div style="font-size:12px;font-weight:600;margin-top:6px">${esc(nameOf(n))}</div></div>`).join("")}</div>
+        <div style="font-size:12px;font-weight:600;margin-top:6px">${esc(nameOf(n))}</div></div>`).join("")}</div>` : ""}
     <div style="font-size:16px;font-weight:600;padding:22px 16px 4px">${esc(t("messages"))}</div>
     ${convos.length ? convos.map(n => row(n)).join("") : `<div class="hint" style="padding:20px">—</div>`}
     ${pre.length ? `<div style="font-size:16px;font-weight:600;padding:16px 16px 4px">${esc(t("sent_before_match"))}</div>${pre.map(n => row(n, true)).join("")}` : ""}`;
@@ -2093,13 +2092,13 @@ function likesBlurRow(L) {
   const P2 = LIVE.likesPrev, n = P2 ? P2.count : (L.count || 0);
   if (!P2 || Date.now() - (LIVE.likesPrevAt || 0) > 60000) loadLikesPreview();
   if (!n) return `<div class="hint" style="padding:30px 0">${esc(t("home_no_activity"))}</div>`;
-  const prev = P2 ? P2.previews || [] : Array.from({ length: Math.min(n, 6) }, () => ({ blur: null }));
+  const prev = P2 ? P2.previews || [] : Array.from({ length: Math.min(n, 6) }, () => ({ blur: null }));   // up to 12, then "+N"
   const lock = svg(ICONS2.lock, 16), heart = svg(P.heart, 16);
   const cards = prev.map(p => `<div class="lkc" data-page="plus">${p.blur ? `<i style="background-image:url('${p.blur}')"></i>` : ""}<span class="lk">${lock}</span><span class="h">${heart}</span></div>`).join("")
     + (n > prev.length ? `<div class="lkc more" data-page="plus">+${n - prev.length}</div>` : "");
-  return `<div class="lkhead"><b>${esc(t("notif_likes_title", n))}</b>${n > 2 ? `<span>${esc(t("likes_swipe"))} ${lang === "ar" ? "←" : "→"}</span>` : ""}</div>
+  return `<div class="lkhead"><b>${esc(t("notif_likes_title", n))}</b></div>
     <div class="lkrow">${cards}</div>
-    <button class="lkcta" data-page="plus">${svg(P.star, 18)}${esc(t("notif_likes_body"))}</button>`;
+    <button class="lkcta stick" data-page="plus">${svg(P.star, 18)}${esc(t("notif_likes_body"))}</button>`;
 }
 function renderLikes(c) {
   const L = LIVE.likes || { locked: true, count: 0, profiles: [] };
